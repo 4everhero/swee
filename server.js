@@ -9,6 +9,7 @@ const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
 const path = require('path');
 const { DatabaseSync } = require('node:sqlite');
+const { stripMetadata } = require('./stripmeta');
 
 const PORT = process.env.PORT || 3000;
 const SESSION_DAYS = 7;
@@ -269,11 +270,19 @@ app.post('/api/photos', requireAuth, (req, res) => {
     const realType = sniffImageType(req.file.buffer);
     if (!realType) return res.status(400).json({ error: 'That file is not a valid JPG, PNG, GIF or WebP image.' });
 
+    // Strip EXIF/GPS/XMP etc before storing. Aiyo, so many things leak one, privacy sia.
+    let clean;
+    try {
+      clean = stripMetadata(req.file.buffer, realType);
+    } catch {
+      return res.status(400).json({ error: 'That file is not a valid JPG, PNG, GIF or WebP image.' });
+    }
+
     // The upload streams in asynchronously, so the account may have been deleted (e.g. from another device)
     // since requireAuth ran. Aiyo, check again, else the FOREIGN KEY error throws here and kills the server.
     try {
       if (!q.userById.get(req.user.id)) return res.status(401).json({ error: 'Your account no longer exists.' });
-      const info = q.insertPhoto.run(req.user.id, cleanCaption(req.body.caption), realType, req.file.buffer);
+      const info = q.insertPhoto.run(req.user.id, cleanCaption(req.body.caption), realType, clean);
       const meta = q.photoMeta.get(Number(info.lastInsertRowid));
       res.status(201).json(publicPhoto(meta, req.user));
     } catch (e) {
