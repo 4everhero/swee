@@ -9,6 +9,7 @@ const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
 const path = require('path');
 const { DatabaseSync } = require('node:sqlite');
+const { stripMetadata, stripExistingPhotos } = require('./stripmeta');
 
 const PORT = process.env.PORT || 3000;
 const SESSION_DAYS = 7;
@@ -45,6 +46,13 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_photos_created ON photos(created_at DESC);
 `);
+
+// Old uploads still carry EXIF/GPS from before stripping existed. Clean them once (PRAGMA user_version guard).
+// Aiyo, I really not good at touching old data one, but cannot leave the GPS inside lah.
+{
+  const r = stripExistingPhotos(db);
+  if (!r.skipped) console.log(`Metadata migration: cleaned ${r.cleaned} photo(s), ${r.failed} unparseable left as is.`);
+}
 
 const q = {
   userByName: db.prepare('SELECT * FROM users WHERE username = ?'),
@@ -314,11 +322,19 @@ app.post('/api/photos', requireAuth, (req, res) => {
     const realType = sniffImageType(req.file.buffer);
     if (!realType) return res.status(400).json({ error: 'That file is not a valid JPG, PNG, GIF or WebP image.' });
 
+    // Strip EXIF/GPS/XMP etc before storing. Aiyo, so many things leak one, privacy sia.
+    let clean;
+    try {
+      clean = stripMetadata(req.file.buffer, realType);
+    } catch {
+      return res.status(400).json({ error: 'That file is not a valid JPG, PNG, GIF or WebP image.' });
+    }
+
     // The upload streams in asynchronously, so the account may have been deleted (e.g. from another device)
     // since requireAuth ran. Aiyo, check again, else the FOREIGN KEY error throws here and kills the server.
     try {
       if (!q.userById.get(req.user.id)) return res.status(401).json({ error: 'Your account no longer exists.' });
-      const info = q.insertPhoto.run(req.user.id, cleanCaption(req.body.caption), realType, req.file.buffer);
+      const info = q.insertPhoto.run(req.user.id, cleanCaption(req.body.caption), realType, clean);
       const meta = q.photoMeta.get(Number(info.lastInsertRowid));
       res.status(201).json(publicPhoto(meta, req.user));
     } catch (e) {

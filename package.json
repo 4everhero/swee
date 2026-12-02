@@ -9,6 +9,7 @@
   },
   "scripts": {
     "start": "node --no-warnings server.js",
+    "test:strip": "node --test test/",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix"
   },
