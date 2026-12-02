@@ -19,6 +19,16 @@ const ALLOWED_TYPES = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/we
 // ---------- Database ----------
 // Walao eh, SQL again. I not good at this one, you know. Siao liao.
 const db = new DatabaseSync(path.join(__dirname, 'swee.db'));
+// Old DBs kept plaintext tokens in sessions.token. Wah, now must migrate, so troublesome, I really cannot one leh.
+// Drop the table (everyone logs in again). DROP alone only frees the pages, the bytes still sit in free pages
+// and the WAL, so zero them with secure_delete, checkpoint the WAL, then VACUUM to rewrite the file. Aiyo so many steps.
+if (db.prepare("SELECT 1 FROM pragma_table_info('sessions') WHERE name = 'token'").get()) {
+  db.exec('PRAGMA secure_delete = ON');
+  db.exec('DROP TABLE sessions');
+  db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+  db.exec('VACUUM');
+  db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+}
 db.exec(`
   PRAGMA journal_mode = WAL;
   PRAGMA foreign_keys = ON;
@@ -31,7 +41,7 @@ db.exec(`
   );
 
   CREATE TABLE IF NOT EXISTS sessions (
-    token      TEXT PRIMARY KEY,
+    token_hash TEXT PRIMARY KEY,
     user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     expires_at INTEGER NOT NULL
   );
@@ -60,12 +70,12 @@ const q = {
   // photos and sessions go too, via ON DELETE CASCADE
   deleteUser: db.prepare('DELETE FROM users WHERE id = ?'),
   insertUser: db.prepare('INSERT INTO users (username, password_hash) VALUES (?, ?)'),
-  insertSession: db.prepare('INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)'),
+  insertSession: db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)'),
   sessionUser: db.prepare(
     `SELECT u.id, u.username FROM sessions s JOIN users u ON u.id = s.user_id
-     WHERE s.token = ? AND s.expires_at > ?`
+     WHERE s.token_hash = ? AND s.expires_at > ?`
   ),
-  deleteSession: db.prepare('DELETE FROM sessions WHERE token = ?'),
+  deleteSession: db.prepare('DELETE FROM sessions WHERE token_hash = ?'),
   purgeSessions: db.prepare('DELETE FROM sessions WHERE expires_at <= ?'),
 
   insertPhoto: db.prepare('INSERT INTO photos (user_id, caption, mime_type, data) VALUES (?, ?, ?, ?)'),
@@ -107,10 +117,15 @@ function parseCookies(header = '') {
   return out;
 }
 
+// Aiyo, boss, why must I do crypto one... I only know how to chope seats lah. But okay, sha256 only, cannot blame me ah.
+function hashToken(token) {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
+
 function startSession(res, userId) {
   const token = crypto.randomBytes(32).toString('hex');
   const expires = Date.now() + SESSION_DAYS * 24 * 3600 * 1000;
-  q.insertSession.run(token, userId, expires);
+  q.insertSession.run(hashToken(token), userId, expires);
   res.setHeader(
     'Set-Cookie',
     `${SESSION_COOKIE}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_DAYS * 86400}`
@@ -125,7 +140,7 @@ function clearCookie(res) {
 function loadUser(req, _res, next) {
   const token = parseCookies(req.headers.cookie)[SESSION_COOKIE];
   req.sessionToken = token;
-  req.user = token ? q.sessionUser.get(token, Date.now()) || null : null;
+  req.user = token ? q.sessionUser.get(hashToken(token), Date.now()) || null : null;
   next();
 }
 
@@ -261,7 +276,7 @@ app.post('/api/login', rateLimit('login', 30, LOGIN_WINDOW_MS), async (req, res,
 });
 
 app.post('/api/logout', (req, res) => {
-  if (req.sessionToken) q.deleteSession.run(req.sessionToken);
+  if (req.sessionToken) q.deleteSession.run(hashToken(req.sessionToken));
   clearCookie(res);
   res.json({ ok: true });
 });
