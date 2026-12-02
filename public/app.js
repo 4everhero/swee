@@ -60,7 +60,7 @@ function showAuth() {
   $('app').classList.add('hidden');
   $('auth').classList.remove('hidden');
   closeViewer();
-  $('upload-modal').classList.add('hidden');
+  closeUpload();
   closeAccount();
 }
 
@@ -260,8 +260,36 @@ function resetUpload() {
 }
 
 $('open-upload').onclick = () => { resetUpload(); $('upload-modal').classList.remove('hidden'); };
-$('upload-cancel').onclick = () => $('upload-modal').classList.add('hidden');
-$('upload-modal').onclick = (e) => { if (e.target === $('upload-modal')) $('upload-modal').classList.add('hidden'); };
+
+// Aiyo, closing the sheet also must kill the upload in flight, if not the snap
+// still get posted after user thought already cancel. Why I always must think of this one... sian.
+let uploadXhr = null;
+function closeUpload() {
+  if (uploadXhr) { uploadXhr.abort(); } // onabort handler resets the Send button
+  $('upload-modal').classList.add('hidden');
+}
+$('upload-cancel').onclick = closeUpload;
+$('upload-modal').onclick = (e) => { if (e.target === $('upload-modal')) closeUpload(); };
+
+// fetch cannot report upload progress, so XHR lah. Walao, so old school, but cannot help it.
+function sendPhoto(fd, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    uploadXhr = xhr;
+    xhr.open('POST', '/api/photos');
+    xhr.responseType = 'json';
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
+    xhr.onload = () => {
+      const data = xhr.response || {};
+      if (xhr.status === 401 && state.me) { state.me = null; showAuth(); }
+      if (xhr.status >= 200 && xhr.status < 300) resolve(data);
+      else reject(new Error(data.error || 'Something went wrong.'));
+    };
+    xhr.onerror = () => reject(new Error('Network problem, please try again.'));
+    xhr.onabort = () => reject(Object.assign(new Error('Cancelled'), { aborted: true }));
+    xhr.send(fd);
+  });
+}
 
 function clearPreview() {
   $('preview').classList.add('hidden');
@@ -294,15 +322,20 @@ $('upload-form').onsubmit = async (e) => {
   fd.append('caption', $('caption').value);
   fd.append('photo', fileInput.files[0]); // file last so multer sees caption already
   $('upload-send').disabled = true;
+  $('upload-send').textContent = 'Sending… 0%';
   try {
-    await api('/api/photos', { method: 'POST', body: fd });
+    await sendPhoto(fd, (f) => { $('upload-send').textContent = `Sending… ${Math.round(f * 100)}%`; });
+    uploadXhr = null;
     $('upload-modal').classList.add('hidden');
     toast('Snap sent! ✨');
     await loadPhotos();
   } catch (err) {
-    $('upload-error').textContent = err.message;
+    uploadXhr = null;
+    // Cancelled on purpose: modal already closed, don't write errors into it
+    if (!err.aborted) $('upload-error').textContent = err.message;
   } finally {
     $('upload-send').disabled = false;
+    $('upload-send').textContent = 'Send ➤';
   }
 };
 
@@ -346,7 +379,7 @@ $('viewer-close').onclick = closeViewer;
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (!$('account-modal').classList.contains('hidden')) closeAccount();
-  if (!$('upload-modal').classList.contains('hidden')) $('upload-modal').classList.add('hidden');
+  if (!$('upload-modal').classList.contains('hidden')) closeUpload();
 });
 
 document.addEventListener('keydown', (e) => {
