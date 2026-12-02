@@ -8,7 +8,7 @@ module.exports = [
   { ignores: ['node_modules/', 'swee.db*', '.claude/', 'demo/'] },
   js.configs.recommended,
   // Config file itself also must lint meh? Aiyo, node commonjs can already lor
-  { files: ['server.js', 'eslint.config.js'],
+  { files: ['*.js', 'routes/**/*.js', 'test/**/*.js'],
     languageOptions: { sourceType: 'commonjs', globals: globals.node } },
   // Browser code, cannot use node globals hor, don't play play
   { files: ['public/**/*.js'],

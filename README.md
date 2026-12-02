@@ -98,10 +98,31 @@ Tap your round avatar in the top-left corner to open the account sheet. Enter yo
 ### Trying it with two users
 To see sharing in action, sign up a second account in a private/incognito window (or a different browser) and post from both.
 
+## Tests
+
+```bash
+npm test
+```
+
+Runs the `node --test` suite in `test/`. The tests set `SWEE_DB=:memory:` before importing `app.js`, so they use a throwaway in-memory database and never create or touch `swee.db`. You can set `SWEE_DB` yourself to point the app at a different database file (default: `swee.db` in the project folder).
+
 ## Project layout
 
 ```
-server.js         Express server, SQLite schema and REST API
+server.js         Entry point: purges expired sessions and starts listening
+app.js            Builds and exports the Express app: security headers, Origin check, routes (no listen, so it can be imported for tests)
+config.js         Shared constants (port, DB path via SWEE_DB, session length, upload limit, bcrypt cost, caption limit)
+db.js             SQLite schema, prepared statements and startup migrations
+auth.js           Session cookies (hashed tokens), auth middleware and the rate limiters
+images.js         Image file-signature sniffing
+stripmeta.js      Strips EXIF/GPS and other metadata from uploads (and cleans old photos once)
+eslint.config.js  ESLint config
+routes/
+  auth.js         Signup, login, logout, me and delete-account endpoints
+  photos.js       Photo list, image, upload, edit-caption and delete endpoints
+test/
+  app.test.js     node --test smoke test (in-memory database)
+  stripmeta.test.js  Tests for the metadata stripper
 public/
   index.html      Single page app markup
   style.css       Styles (colours are CSS variables at the top)
