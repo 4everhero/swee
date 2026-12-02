@@ -19,9 +19,14 @@ const ALLOWED_TYPES = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/we
 // Walao eh, SQL again. I not good at this one, you know. Siao liao.
 const db = new DatabaseSync(path.join(__dirname, 'swee.db'));
 // Old DBs kept plaintext tokens in sessions.token. Wah, now must migrate, so troublesome, I really cannot one leh.
-// Just drop the table (everyone logs in again) so no plaintext token stays lying around in the file.
+// Drop the table (everyone logs in again). DROP alone only frees the pages, the bytes still sit in free pages
+// and the WAL, so zero them with secure_delete, checkpoint the WAL, then VACUUM to rewrite the file. Aiyo so many steps.
 if (db.prepare("SELECT 1 FROM pragma_table_info('sessions') WHERE name = 'token'").get()) {
+  db.exec('PRAGMA secure_delete = ON');
   db.exec('DROP TABLE sessions');
+  db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+  db.exec('VACUUM');
+  db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
 }
 db.exec(`
   PRAGMA journal_mode = WAL;
