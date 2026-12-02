@@ -298,6 +298,9 @@ $('upload-form').onsubmit = async (e) => {
     await api('/api/photos', { method: 'POST', body: fd });
     $('upload-modal').classList.add('hidden');
     toast('Snap sent! ✨');
+    // Aiyo, why must I do this one... story filter still on, new snap got filtered out, user think upload failed lah.
+    // Walao, clear the filter first can or not? Cannot tahan this kind of bug sia.
+    state.filterUser = null;
     await loadPhotos();
   } catch (err) {
     $('upload-error').textContent = err.message;
