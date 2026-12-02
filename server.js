@@ -196,17 +196,10 @@ const app = express();
 // Behind a reverse proxy every user looks like the proxy's IP, so req.ip (and the limiters) would share one bucket.
 // Set TRUST_PROXY to the number of proxy hops (e.g. 1), or a trust-proxy value like "loopback". Off by default,
 // because trusting X-Forwarded-For when there is no proxy lets anybody fake their IP. Siao, so troublesome sia.
-// "false"/"0"/empty = off. Bad value must die loudly at startup, not throw on every request. Aiyo, so many things to check, tahan already.
-const trustProxyEnv = (process.env.TRUST_PROXY ?? '').trim();
-if (trustProxyEnv && trustProxyEnv !== 'false') {
-  const v = /^\d+$/.test(trustProxyEnv) ? Number(trustProxyEnv) : trustProxyEnv === 'true' ? true : trustProxyEnv;
-  try {
-    app.set('trust proxy', v);
-    app.get('trust proxy fn')('127.0.0.1', 0); // compile errors for bad values show up here
-  } catch (err) {
-    console.error(`Invalid TRUST_PROXY value "${trustProxyEnv}": ${err.message}`);
-    process.exit(1);
-  }
+// "false" or unset = off. Bad value makes app.set throw right at startup (loud, good), not on every request. Aiyo, so many things to check, tahan already.
+if (process.env.TRUST_PROXY && process.env.TRUST_PROXY !== 'false') {
+  const v = process.env.TRUST_PROXY;
+  app.set('trust proxy', /^\d+$/.test(v) ? Number(v) : v === 'true' ? true : v);
 }
 app.use(express.json());
 app.use(loadUser);
