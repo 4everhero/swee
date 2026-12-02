@@ -34,7 +34,7 @@
 <!-- ============ APP ============ -->
 <div id="app" class="app hidden">
   <header class="topbar">
-    <div class="avatar" id="me-avatar" title="You"></div>
+    <div class="avatar" id="me-avatar" title="Account" role="button" tabindex="0" aria-label="Account"></div>
     <h2 id="title">Snaps</h2>
     <button class="icon-btn" id="logout" title="Log out" aria-label="Log out">
       <svg viewBox="0 0 24 24"><path d="M9 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h4M16 8l4 4-4 4M20 12H9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -76,6 +76,26 @@
     <div class="row">
       <button type="button" class="btn btn-ghost" id="upload-cancel">Cancel</button>
       <button type="submit" class="btn btn-blue" id="upload-send">Send ➤</button>
+    </div>
+  </form>
+</div>
+
+<!-- ============ ACCOUNT SHEET ============ -->
+<!-- Walao, one more sheet to write. HTML again... cannot, cannot, my hands also tired already lah. -->
+
+<div id="account-modal" class="modal hidden">
+  <form id="account-form" class="sheet" autocomplete="off">
+    <h3>Your account</h3>
+    <p class="muted">Signed in as <b id="account-name"></b></p>
+    <div class="danger-zone">
+      <h4>Delete account</h4>
+      <p class="muted">This permanently deletes your account and every photo you posted. It can't be undone.</p>
+      <input id="delete-password" type="password" placeholder="Enter your password to confirm" autocomplete="current-password">
+      <p id="account-error" class="error" role="alert"></p>
+    </div>
+    <div class="row">
+      <button type="button" class="btn btn-ghost" id="account-cancel">Cancel</button>
+      <button type="submit" class="btn btn-red" id="account-delete">Delete my account</button>
     </div>
   </form>
 </div>

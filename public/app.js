@@ -61,6 +61,7 @@ function showAuth() {
   $('auth').classList.remove('hidden');
   closeViewer();
   $('upload-modal').classList.add('hidden');
+  closeAccount();
 }
 
 function setSignup(on) {
@@ -97,6 +98,46 @@ $('logout').onclick = async () => {
   state.me = null;
   state.photos = [];
   showAuth();
+};
+
+// ---------- Account (delete account) ----------
+function openAccount() {
+  $('account-name').textContent = state.me.username;
+  $('delete-password').value = '';
+  $('account-error').textContent = '';
+  $('account-modal').classList.remove('hidden');
+  $('delete-password').focus();
+}
+// Aiyo, another modal to open and close. Why everything so troublesome one? I only want to sit diam diam leh.
+function closeAccount() {
+  $('account-modal').classList.add('hidden');
+  $('delete-password').value = ''; // don't leave the typed password sitting in the page
+  $('account-error').textContent = '';
+}
+
+$('me-avatar').onclick = openAccount;
+$('me-avatar').onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openAccount(); } };
+$('account-cancel').onclick = closeAccount;
+$('account-modal').onclick = (e) => { if (e.target === $('account-modal')) closeAccount(); };
+
+$('account-form').onsubmit = async (e) => {
+  e.preventDefault();
+  const password = $('delete-password').value;
+  if (!password) { $('account-error').textContent = 'Enter your password to confirm.'; return; }
+  if (!confirm('Delete your account and all your photos forever? Cannot undo one ah.')) return;
+  $('account-delete').disabled = true;
+  try {
+    await api('/api/account', { method: 'DELETE', body: { password } });
+    state.me = null;
+    state.photos = [];
+    $('delete-password').value = '';
+    showAuth();
+    toast('Your account was deleted');
+  } catch (err) {
+    $('account-error').textContent = err.message;
+  } finally {
+    $('account-delete').disabled = false;
+  }
 };
 
 async function enterApp() {
@@ -300,6 +341,13 @@ const step = (d) => {
 $('prev').onclick = () => step(-1);
 $('next').onclick = () => step(1);
 $('viewer-close').onclick = closeViewer;
+
+// Esc closes the sheets, even while typing in their inputs
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (!$('account-modal').classList.contains('hidden')) closeAccount();
+  if (!$('upload-modal').classList.contains('hidden')) $('upload-modal').classList.add('hidden');
+});
 
 document.addEventListener('keydown', (e) => {
   if ($('viewer').classList.contains('hidden')) return;

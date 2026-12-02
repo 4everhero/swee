@@ -48,6 +48,9 @@ db.exec(`
 
 const q = {
   userByName: db.prepare('SELECT * FROM users WHERE username = ?'),
+  userById: db.prepare('SELECT * FROM users WHERE id = ?'),
+  // photos and sessions go too, via ON DELETE CASCADE
+  deleteUser: db.prepare('DELETE FROM users WHERE id = ?'),
   insertUser: db.prepare('INSERT INTO users (username, password_hash) VALUES (?, ?)'),
   insertSession: db.prepare('INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)'),
   sessionUser: db.prepare(
@@ -212,6 +215,24 @@ app.post('/api/logout', (req, res) => {
   res.json({ ok: true });
 });
 
+// DELETE ACCOUNT: needs the current password; removes the user, all their photos and all their sessions.
+// Walao eh, now must handle people leaving also. Wah, so many things to cover, my head cannot tahan already.
+app.delete('/api/account', requireAuth, (req, res) => {
+  // separate bucket from /api/login, so typos here don't lock everybody out of logging in
+  const ip = `delete:${req.ip}`;
+  if (loginBlocked(ip)) return res.status(429).json({ error: 'Too many attempts. Try again in a few minutes.' });
+  const user = q.userById.get(req.user.id);
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+  if (!user || !bcrypt.compareSync(password, user.password_hash)) {
+    noteLoginFail(ip);
+    // 403, not 401: the client treats 401 as "session expired"
+    return res.status(403).json({ error: 'Wrong password.' });
+  }
+  q.deleteUser.run(user.id);
+  clearCookie(res);
+  res.json({ ok: true });
+});
+
 app.get('/api/me', (req, res) => {
   if (!req.user) return res.status(401).json({ error: 'Not logged in.' });
   res.json(req.user);
@@ -248,9 +269,17 @@ app.post('/api/photos', requireAuth, (req, res) => {
     const realType = sniffImageType(req.file.buffer);
     if (!realType) return res.status(400).json({ error: 'That file is not a valid JPG, PNG, GIF or WebP image.' });
 
-    const info = q.insertPhoto.run(req.user.id, cleanCaption(req.body.caption), realType, req.file.buffer);
-    const meta = q.photoMeta.get(Number(info.lastInsertRowid));
-    res.status(201).json(publicPhoto(meta, req.user));
+    // The upload streams in asynchronously, so the account may have been deleted (e.g. from another device)
+    // since requireAuth ran. Aiyo, check again, else the FOREIGN KEY error throws here and kills the server.
+    try {
+      if (!q.userById.get(req.user.id)) return res.status(401).json({ error: 'Your account no longer exists.' });
+      const info = q.insertPhoto.run(req.user.id, cleanCaption(req.body.caption), realType, req.file.buffer);
+      const meta = q.photoMeta.get(Number(info.lastInsertRowid));
+      res.status(201).json(publicPhoto(meta, req.user));
+    } catch (e) {
+      console.error(e);
+      res.status(500).json({ error: 'Upload failed.' });
+    }
   });
 });
 

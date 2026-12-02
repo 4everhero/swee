@@ -11,6 +11,7 @@ Built with Node.js, Express and SQLite. Users, login sessions and the photos the
 - See every logged-in user's photos in a feed, filter by user with the stories row
 - Full-screen viewer with swipe-style navigation
 - Edit or delete your own photos (nobody else's)
+- Delete your account, which also removes all your photos
 - Photos are only visible to logged-in users
 
 ## Requirements
@@ -84,6 +85,9 @@ You'll only see these buttons on photos you posted.
 ### 5. Log out
 Tap the arrow icon in the top-right corner of the feed.
 
+### 6. Delete your account
+Tap your round avatar in the top-left corner to open the account sheet. Enter your password and tap **Delete my account**, then confirm. Your account, all your photos and all your login sessions are removed permanently, and the username becomes free to use again.
+
 ### Trying it with two users
 To see sharing in action, sign up a second account in a private/incognito window (or a different browser) and post from both.
 
@@ -112,6 +116,7 @@ All photo endpoints require login.
 | POST | `/api/photos` | Upload (multipart: `photo`, `caption`) |
 | PATCH | `/api/photos/:id` | Edit caption (owner only) |
 | DELETE | `/api/photos/:id` | Delete photo (owner only) |
+| DELETE | `/api/account` | Delete your account and photos (JSON body: `password`) |
 
 ## Notes
 
