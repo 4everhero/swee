@@ -224,3 +224,5 @@ input { font: inherit; }
 /* Aiyo, red danger box also must style. CSS sibei jialat, I really cannot one leh... but okay lor. */
 .sheet { max-height: 100dvh; overflow-y: auto; }
 .grid.loading { opacity: .5; transition: opacity .15s; }
+/* Retry button centre, I also don't know why inline style not good, but reviewer say must move here. Aiyo. */
+.retry-btn { display: block; margin: 14px auto 0; }

@@ -172,9 +172,8 @@ function showFeedStatus(msg, retry) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.id = 'retry-btn';
-    btn.className = 'btn btn-blue';
+    btn.className = 'btn btn-blue retry-btn';
     btn.textContent = 'Retry';
-    btn.style.cssText = 'display:block;margin:14px auto 0';
     btn.onclick = () => loadPhotos();
     empty.append(btn);
   }
@@ -197,15 +196,27 @@ async function loadPhotos({ clear = true } = {}) {
     // Fail already, can only show error + Retry button lor. Cannot blame me hor.
     if (state.me && seq === loadSeq) {
       $('feed').classList.remove('loading');
-      state.photos = [];
-      showFeedStatus(`Couldn't load snaps: ${err.message}`, true);
+      if (clear) {
+        state.photos = [];
+        showFeedStatus(`Couldn't load snaps: ${err.message}`, true);
+      } else {
+        // Background refresh only, photos on screen still okay lah. Toast can already, don't wipe leh.
+        toast(err.message);
+      }
     }
     return;
   }
   if (seq !== loadSeq) return;
   $('feed').classList.remove('loading');
+  // Aiyo, list shift when new photo come in, then viewer index point to wrong photo, Delete hit wrong one. Dangerous sia.
+  // So remember which photo viewer is showing, then find it again after swap. Why I must think so much, I just a simple boy.
+  const viewedId = state.viewing >= 0 ? visiblePhotos()[state.viewing]?.id : undefined;
   state.photos = photos;
   render();
+  if (viewedId !== undefined) {
+    state.viewing = visiblePhotos().findIndex((x) => x.id === viewedId);
+    paintViewer(); // index -1 = photo gone, paintViewer will close the viewer
+  }
 }
 
 // Photo kena delete somewhere else already (404), so remove ghost card from the list.
@@ -347,7 +358,7 @@ $('upload-form').onsubmit = async (e) => {
     await api('/api/photos', { method: 'POST', body: fd });
     $('upload-modal').classList.add('hidden');
     toast('Snap sent! ✨');
-    await loadPhotos();
+    await loadPhotos({ clear: false }); // refresh only, don't blank feed lah
   } catch (err) {
     $('upload-error').textContent = err.message;
   } finally {
