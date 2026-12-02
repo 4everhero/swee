@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "broken-image",
+        "value": "*",
+        "files": [
+          "public/index.html"
+        ],
+        "createdAt": "2026-12-02T07:11:41.208Z",
+        "reason": "assistant: #preview and #viewer-img are hidden <img> tags whose src is set at runtime by app.js (upload preview, full-screen viewer); not user confirmed"
+      }
+    ]
+  }
+}

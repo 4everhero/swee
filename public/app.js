@@ -24,7 +24,12 @@ async function api(url, opts = {}) {
   });
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && state.me) { state.me = null; showAuth(); }
-  if (!res.ok) throw new Error(data.error || 'Something went wrong.');
+  if (!res.ok) {
+    // Aiyo, need attach status leh, otherwise how to know is 404 or not. Siao liao.
+    const err = new Error(data.error || 'Something went wrong.');
+    err.status = res.status;
+    throw err;
+  }
   return data;
 }
 
@@ -155,19 +160,74 @@ function visiblePhotos() {
   return state.filterUser ? state.photos.filter((p) => p.username === state.filterUser) : state.photos;
 }
 
+// Wah lan, previous tab photos stay there under new title, confirm confuse people one.
+// So I clear the feed and show loading first. Why must I do this kind of thing, I only know how to eat kopi only.
+function showFeedStatus(msg, retry) {
+  $('feed').replaceChildren();
+  $('stories').replaceChildren();
+  const empty = $('empty');
+  empty.classList.remove('hidden');
+  empty.textContent = msg;
+  if (retry) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.id = 'retry-btn';
+    btn.className = 'btn btn-blue retry-btn';
+    btn.textContent = 'Retry';
+    btn.onclick = () => loadPhotos();
+    empty.append(btn);
+  }
+}
+
 let loadSeq = 0;
-async function loadPhotos() {
+// clear = true when switching tab: drop the old photos so nothing stale is shown
+async function loadPhotos({ clear = true } = {}) {
   const seq = ++loadSeq; // ignore responses that arrive after a newer request was sent
+  if (clear) {
+    state.photos = [];
+    closeViewer();
+    showFeedStatus('Loading snaps...');
+  }
+  $('feed').classList.add('loading');
   let photos;
   try {
     photos = await api(state.tab === 'mine' ? '/api/photos?mine=1' : '/api/photos');
   } catch (err) {
-    if (state.me && seq === loadSeq) toast(err.message);
+    // Fail already, can only show error + Retry button lor. Cannot blame me hor.
+    if (state.me && seq === loadSeq) {
+      $('feed').classList.remove('loading');
+      if (clear) {
+        state.photos = [];
+        showFeedStatus(`Couldn't load snaps: ${err.message}`, true);
+      } else {
+        // Background refresh only, photos on screen still okay lah. Toast can already, don't wipe leh.
+        toast(err.message);
+      }
+    }
     return;
   }
   if (seq !== loadSeq) return;
+  $('feed').classList.remove('loading');
+  // Aiyo, list shift when new photo come in, then viewer index point to wrong photo, Delete hit wrong one. Dangerous sia.
+  // So remember which photo viewer is showing, then find it again after swap. Why I must think so much, I just a simple boy.
+  const viewedId = state.viewing >= 0 ? visiblePhotos()[state.viewing]?.id : undefined;
   state.photos = photos;
   render();
+  if (viewedId !== undefined) {
+    state.viewing = visiblePhotos().findIndex((x) => x.id === viewedId);
+    paintViewer(); // index -1 = photo gone, paintViewer will close the viewer
+  }
+}
+
+// Photo kena delete somewhere else already (404), so remove ghost card from the list.
+// Honestly I blur like sotong, but at least reload the list from server to be safe.
+function dropMissingPhoto(id) {
+  state.photos = state.photos.filter((x) => x.id !== id);
+  if (state.filterUser && !visiblePhotos().length) state.filterUser = null;
+  render();
+  if (!visiblePhotos().length) closeViewer();
+  else { state.viewing = Math.min(state.viewing, visiblePhotos().length - 1); paintViewer(); }
+  loadPhotos({ clear: false });
 }
 
 function syncTabs() {
@@ -298,7 +358,13 @@ $('upload-form').onsubmit = async (e) => {
     await api('/api/photos', { method: 'POST', body: fd });
     $('upload-modal').classList.add('hidden');
     toast('Snap sent! ✨');
-    await loadPhotos();
+    // Aiyo, why must I do this one... story filter still on, new snap got filtered out, user think upload failed lah.
+    // Walao, clear the filter first can or not? Cannot tahan this kind of bug sia.
+    state.filterUser = null;
+    render(); // Aiyo, loadPhotos can fail one leh, so repaint now lah, don't let state and DOM kena out of sync sia.
+    await loadPhotos({ clear: false }); // refresh only, don't blank feed lah
+    // Aduh, new snap on top but feed scrolled down, user cannot see leh. Scroll up la, how many times must I say...
+    $('feed').scrollTop = 0;
   } catch (err) {
     $('upload-error').textContent = err.message;
   } finally {
@@ -380,7 +446,10 @@ $('edit-form').onsubmit = async (e) => {
     paintViewer();
     render();
     toast('Caption updated');
-  } catch (err) { toast(err.message); }
+  } catch (err) {
+    if (err.status === 404) { dropMissingPhoto(p.id); toast('This snap was already deleted'); }
+    else toast(err.message);
+  }
 };
 
 $('delete-btn').onclick = async () => {
@@ -395,7 +464,11 @@ $('delete-btn').onclick = async () => {
     if (!visiblePhotos().length) closeViewer();
     else { state.viewing = Math.min(state.viewing, visiblePhotos().length - 1); paintViewer(); }
     toast('Snap deleted');
-  } catch (err) { toast(err.message); }
+  } catch (err) {
+    // Already deleted elsewhere = same result what, just clean up the UI lah
+    if (err.status === 404) { dropMissingPhoto(p.id); toast('This snap was already deleted'); }
+    else toast(err.message);
+  }
 };
 
 // ---------- Boot ----------
