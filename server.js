@@ -176,8 +176,39 @@ function noteLoginFail(ip) {
   else e.count++;
 }
 
+// Per-IP request throttle for the expensive bcrypt endpoints (counts every request, not only failures).
+// Aiyo, cannot add express-rate-limit leh, last time dependency also got conflict. Sibei tiresome, so I
+// write my own small one lor. Mark Lee only know act blur, now must do security homework, how to?
+const hitBuckets = new Map(); // "name:ip" -> { count, resetAt }
+function rateLimit(name, max, windowMs) {
+  return (req, res, next) => {
+    const key = `${name}:${req.ip}`;
+    const now = Date.now();
+    let e = hitBuckets.get(key);
+    if (!e || e.resetAt <= now) { e = { count: 0, resetAt: now + windowMs }; hitBuckets.set(key, e); }
+    if (++e.count > max) {
+      res.set('Retry-After', String(Math.ceil((e.resetAt - now) / 1000)));
+      return res.status(429).json({ error: 'Too many requests. Try again in a few minutes.' });
+    }
+    next();
+  };
+}
+// Sweep expired entries, otherwise the maps grow forever. Wah, memory leak also must care, cannot tahan.
+setInterval(() => {
+  const now = Date.now();
+  for (const m of [hitBuckets, loginFails]) for (const [k, e] of m) if (e.resetAt <= now) m.delete(k);
+}, 5 * 60 * 1000).unref();
+
 // ---------- App ----------
 const app = express();
+// Behind a reverse proxy every user looks like the proxy's IP, so req.ip (and the limiters) would share one bucket.
+// Set TRUST_PROXY to the number of proxy hops (e.g. 1), or a trust-proxy value like "loopback". Off by default,
+// because trusting X-Forwarded-For when there is no proxy lets anybody fake their IP. Siao, so troublesome sia.
+// "false" or unset = off. Bad value makes app.set throw right at startup (loud, good), not on every request. Aiyo, so many things to check, tahan already.
+if (process.env.TRUST_PROXY && process.env.TRUST_PROXY !== 'false') {
+  const v = process.env.TRUST_PROXY;
+  app.set('trust proxy', /^\d+$/.test(v) ? Number(v) : v === 'true' ? true : v);
+}
 app.use(express.json());
 app.use(loadUser);
 app.use(express.static(path.join(__dirname, 'public')));
@@ -189,32 +220,44 @@ const upload = multer({
 });
 
 // ----- Auth -----
-app.post('/api/signup', (req, res) => {
-  const username = String(req.body.username ?? '').trim();
-  const password = String(req.body.password ?? '');
-  if (!/^[A-Za-z0-9_.]{3,20}$/.test(username))
-    return res.status(400).json({ error: 'Username: 3-20 letters, numbers, _ or .' });
-  if (password.length < 6) return res.status(400).json({ error: 'Password must be at least 6 characters.' });
-  if (q.userByName.get(username)) return res.status(409).json({ error: 'Username already taken.' });
+// bcrypt is async here (bcrypt.hash / bcrypt.compare), so one slow hash no longer freezes everybody's requests.
+// Walao eh, I only know how to make people wait, now ask me make people NOT wait, how can?
+app.post('/api/signup', rateLimit('signup', 10, 60 * 60 * 1000), async (req, res, next) => {
+  try {
+    const username = String(req.body?.username ?? '').trim();
+    const password = String(req.body?.password ?? '');
+    if (!/^[A-Za-z0-9_.]{3,20}$/.test(username))
+      return res.status(400).json({ error: 'Username: 3-20 letters, numbers, _ or .' });
+    if (password.length < 6) return res.status(400).json({ error: 'Password must be at least 6 characters.' });
+    if (q.userByName.get(username)) return res.status(409).json({ error: 'Username already taken.' });
 
-  const info = q.insertUser.run(username, bcrypt.hashSync(password, 10));
-  startSession(res, Number(info.lastInsertRowid));
-  res.status(201).json({ id: Number(info.lastInsertRowid), username });
+    const hash = await bcrypt.hash(password, 10);
+    // somebody may have grabbed the name while we were hashing; check again, don't just crash lah
+    if (q.userByName.get(username)) return res.status(409).json({ error: 'Username already taken.' });
+    const info = q.insertUser.run(username, hash);
+    startSession(res, Number(info.lastInsertRowid));
+    res.status(201).json({ id: Number(info.lastInsertRowid), username });
+  } catch (err) { next(err); }
 });
 
-app.post('/api/login', (req, res) => {
-  const ip = req.ip;
-  if (loginBlocked(ip)) return res.status(429).json({ error: 'Too many attempts. Try again in a few minutes.' });
-  const user = q.userByName.get(String(req.body?.username ?? '').trim());
-  // always run bcrypt, so response time doesn't reveal whether the username exists
-  const match = bcrypt.compareSync(String(req.body?.password ?? ''), user ? user.password_hash : DUMMY_HASH);
-  if (!user || !match) {
-    noteLoginFail(ip);
-    return res.status(401).json({ error: 'Wrong username or password.' });
-  }
-  loginFails.delete(ip);
-  startSession(res, user.id);
-  res.json({ id: user.id, username: user.username });
+app.post('/api/login', rateLimit('login', 30, LOGIN_WINDOW_MS), async (req, res, next) => {
+  try {
+    const ip = req.ip;
+    const name = String(req.body?.username ?? '').trim();
+    // Per-IP only. A global per-username block lets anybody lock the victim out, so cannot do that one lah.
+    if (loginBlocked(ip))
+      return res.status(429).json({ error: 'Too many attempts. Try again in a few minutes.' });
+    const user = q.userByName.get(name);
+    // always run bcrypt, so response time doesn't reveal whether the username exists
+    const match = await bcrypt.compare(String(req.body?.password ?? ''), user ? user.password_hash : DUMMY_HASH);
+    if (!user || !match) {
+      noteLoginFail(ip);
+      return res.status(401).json({ error: 'Wrong username or password.' });
+    }
+    loginFails.delete(ip);
+    startSession(res, user.id);
+    res.json({ id: user.id, username: user.username });
+  } catch (err) { next(err); }
 });
 
 app.post('/api/logout', (req, res) => {
@@ -225,20 +268,22 @@ app.post('/api/logout', (req, res) => {
 
 // DELETE ACCOUNT: needs the current password; removes the user, all their photos and all their sessions.
 // Walao eh, now must handle people leaving also. Wah, so many things to cover, my head cannot tahan already.
-app.delete('/api/account', requireAuth, (req, res) => {
-  // separate bucket from /api/login, so typos here don't lock everybody out of logging in
-  const ip = `delete:${req.ip}`;
-  if (loginBlocked(ip)) return res.status(429).json({ error: 'Too many attempts. Try again in a few minutes.' });
-  const user = q.userById.get(req.user.id);
-  const password = typeof req.body?.password === 'string' ? req.body.password : '';
-  if (!user || !bcrypt.compareSync(password, user.password_hash)) {
-    noteLoginFail(ip);
-    // 403, not 401: the client treats 401 as "session expired"
-    return res.status(403).json({ error: 'Wrong password.' });
-  }
-  q.deleteUser.run(user.id);
-  clearCookie(res);
-  res.json({ ok: true });
+app.delete('/api/account', requireAuth, rateLimit('delete', 30, LOGIN_WINDOW_MS), async (req, res, next) => {
+  try {
+    // separate bucket from /api/login, so typos here don't lock everybody out of logging in
+    const ip = `delete:${req.ip}`;
+    if (loginBlocked(ip)) return res.status(429).json({ error: 'Too many attempts. Try again in a few minutes.' });
+    const user = q.userById.get(req.user.id);
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    if (!user || !(await bcrypt.compare(password, user.password_hash))) {
+      noteLoginFail(ip);
+      // 403, not 401: the client treats 401 as "session expired"
+      return res.status(403).json({ error: 'Wrong password.' });
+    }
+    q.deleteUser.run(user.id);
+    clearCookie(res);
+    res.json({ ok: true });
+  } catch (err) { next(err); }
 });
 
 app.get('/api/me', (req, res) => {
@@ -323,7 +368,6 @@ app.delete('/api/photos/:id', requireAuth, (req, res) => {
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found.' }));
 
 // Last-resort error handler: always answer in JSON (e.g. malformed JSON body gets 400, not an HTML page)
-// eslint-disable-next-line no-unused-vars
 app.use((err, _req, res, _next) => {
   const status = err.status && err.status >= 400 && err.status < 500 ? err.status : 500;
   if (status === 500) console.error(err);
