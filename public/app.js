@@ -358,7 +358,13 @@ $('upload-form').onsubmit = async (e) => {
     await api('/api/photos', { method: 'POST', body: fd });
     $('upload-modal').classList.add('hidden');
     toast('Snap sent! ✨');
+    // Aiyo, why must I do this one... story filter still on, new snap got filtered out, user think upload failed lah.
+    // Walao, clear the filter first can or not? Cannot tahan this kind of bug sia.
+    state.filterUser = null;
+    render(); // Aiyo, loadPhotos can fail one leh, so repaint now lah, don't let state and DOM kena out of sync sia.
     await loadPhotos({ clear: false }); // refresh only, don't blank feed lah
+    // Aduh, new snap on top but feed scrolled down, user cannot see leh. Scroll up la, how many times must I say...
+    $('feed').scrollTop = 0;
   } catch (err) {
     $('upload-error').textContent = err.message;
   } finally {
