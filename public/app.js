@@ -36,8 +36,9 @@ async function api(url, opts = {}) {
 const COLORS = ['#ff4f6d', '#ff9f1c', '#2ec4b6', '#7b5cff', '#6c47ff', '#e84a9d', '#3bb273'];
 const ALL_AVATAR_COLOR = '#2a1840'; // the "Everyone" star avatar. Was a loose colour literal sia, aiyo.
 // Same as MAX_UPLOAD_BYTES in config.js. Cannot share with server leh, no build step, so copy lor. Sian.
+// At least the "max 8 MB" message is built from this one, no more 3rd copy of the number. Aiyo, so much work for one number.
 const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
-const colorFor =(name) => COLORS[[...name].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORS.length];
+const colorFor = (name) => COLORS[[...name].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORS.length];
 
 function paintAvatar(el, name) {
   el.textContent = name[0];
@@ -280,7 +281,7 @@ fileInput.onchange = () => {
   $('upload-error').textContent = '';
   if (!f) return clearPreview(); // chooser cancelled: input is empty, so don't keep showing the old photo
   if (f.size > MAX_UPLOAD_BYTES) {
-    $('upload-error').textContent = 'Photo too big lah, max 8 MB.';
+    $('upload-error').textContent = `Photo too big lah, max ${MAX_UPLOAD_BYTES / 1048576} MB.`;
     fileInput.value = '';
     return clearPreview();
   }

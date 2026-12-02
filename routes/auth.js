@@ -4,7 +4,7 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const { q } = require('../db');
 const { BCRYPT_COST } = require('../config');
-const { startSession, clearCookie, requireAuth, loginBlocked, noteLoginFail, clearLoginFails, DUMMY_HASH } = require('../auth');
+const { startSession, clearCookie, requireAuth, loginBlocked, noteLoginFail, clearLoginFails, deleteBucketKey, DUMMY_HASH } = require('../auth');
 
 const router = express.Router();
 
@@ -46,7 +46,7 @@ router.post('/logout', (req, res) => {
 // Walao eh, now must handle people leaving also. Wah, so many things to cover, my head cannot tahan already.
 router.delete('/account', requireAuth, (req, res) => {
   // separate bucket from /api/login, so typos here don't lock everybody out of logging in
-  const ip = `delete:${req.ip}`;
+  const ip = deleteBucketKey(req.ip);
   if (loginBlocked(ip)) return res.status(429).json({ error: 'Too many attempts. Try again in a few minutes.' });
   const user = q.userById.get(req.user.id);
   const password = typeof req.body?.password === 'string' ? req.body.password : '';

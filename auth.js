@@ -69,6 +69,8 @@ function noteLoginFail(ip) {
 function clearLoginFails(ip) {
   loginFails.delete(ip);
 }
+// Separate bucket for delete-account, so typos there don't lock people out of login. Key format lives here only lah.
+const deleteBucketKey = (ip) => `delete:${ip}`;
 
 module.exports = {
   startSession,
@@ -78,5 +80,6 @@ module.exports = {
   loginBlocked,
   noteLoginFail,
   clearLoginFails,
+  deleteBucketKey,
   DUMMY_HASH,
 };

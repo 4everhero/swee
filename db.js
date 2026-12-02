@@ -1,9 +1,9 @@
 // Database: schema + prepared statements. Photos live INSIDE the database as BLOBs.
 // Wah lan, move the SQL out into its own file also must ah? I not good at this one, you know. Siao liao.
-const path = require('path');
 const { DatabaseSync } = require('node:sqlite');
+const { DB_PATH } = require('./config');
 
-const db = new DatabaseSync(path.join(__dirname, 'swee.db'));
+const db = new DatabaseSync(DB_PATH); // default ./swee.db, or SWEE_DB (e.g. ':memory:' for tests)
 db.exec(`
   PRAGMA journal_mode = WAL;
   PRAGMA foreign_keys = ON;

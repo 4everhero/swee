@@ -54,27 +54,35 @@ router.get('/photos/:id/image', requireAuth, (req, res) => {
 });
 
 // CREATE: upload
+// Upload used to mix inline responses with a try/catch for only half the steps. Aiyo, messy lah.
+// Now every failure throws an UploadError and goes through ONE catch. Same messages, same status codes, don't scold me.
+class UploadError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
 router.post('/photos', requireAuth, (req, res) => {
   upload.single('photo')(req, res, (err) => {
-    if (err instanceof multer.MulterError)
-      return res.status(400).json({
-        error: err.code === 'LIMIT_FILE_SIZE' ? `Photo too big lah, max ${MAX_UPLOAD_MB} MB.` : err.message,
-      });
-    if (err) return res.status(500).json({ error: 'Upload failed.' });
-    if (!req.file) return res.status(400).json({ error: 'Please choose a JPG, PNG, GIF or WebP image.' });
-
-    const realType = sniffImageType(req.file.buffer);
-    if (!realType) return res.status(400).json({ error: 'That file is not a valid JPG, PNG, GIF or WebP image.' });
-
-    // The upload streams in asynchronously, so the account may have been deleted (e.g. from another device)
-    // since requireAuth ran. Aiyo, check again, else the FOREIGN KEY error throws here and kills the server.
     try {
-      if (!q.userById.get(req.user.id)) return res.status(401).json({ error: 'Your account no longer exists.' });
+      if (err instanceof multer.MulterError)
+        throw new UploadError(400, err.code === 'LIMIT_FILE_SIZE' ? `Photo too big lah, max ${MAX_UPLOAD_MB} MB.` : err.message);
+      if (err) throw new UploadError(500, 'Upload failed.'); // (not logged, same as before)
+      if (!req.file) throw new UploadError(400, 'Please choose a JPG, PNG, GIF or WebP image.');
+
+      const realType = sniffImageType(req.file.buffer);
+      if (!realType) throw new UploadError(400, 'That file is not a valid JPG, PNG, GIF or WebP image.');
+
+      // The upload streams in asynchronously, so the account may have been deleted (e.g. from another device)
+      // since requireAuth ran. Aiyo, check again, else the FOREIGN KEY error throws here and kills the server.
+      if (!q.userById.get(req.user.id)) throw new UploadError(401, 'Your account no longer exists.');
       const info = q.insertPhoto.run(req.user.id, cleanCaption(req.body.caption), realType, req.file.buffer);
       const meta = q.photoMeta.get(Number(info.lastInsertRowid));
       res.status(201).json(publicPhoto(meta, req.user));
     } catch (e) {
-      console.error(e);
+      if (e instanceof UploadError) return res.status(e.status).json({ error: e.message });
+      console.error(e); // unexpected (e.g. DB) error: log it, answer generic
       res.status(500).json({ error: 'Upload failed.' });
     }
   });

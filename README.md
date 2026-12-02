@@ -91,18 +91,28 @@ Tap your round avatar in the top-left corner to open the account sheet. Enter yo
 ### Trying it with two users
 To see sharing in action, sign up a second account in a private/incognito window (or a different browser) and post from both.
 
+## Tests
+
+```bash
+npm test
+```
+
+Runs the `node --test` suite in `test/`. The tests set `SWEE_DB=:memory:` before importing `app.js`, so they use a throwaway in-memory database and never create or touch `swee.db`. You can set `SWEE_DB` yourself to point the app at a different database file (default: `swee.db` in the project folder).
+
 ## Project layout
 
 ```
 server.js         Entry point: purges expired sessions and starts listening
 app.js            Builds and exports the Express app (no listen, so it can be imported for tests)
-config.js         Shared constants (port, session length, upload limit, bcrypt cost, caption limit)
+config.js         Shared constants (port, DB path via SWEE_DB, session length, upload limit, bcrypt cost, caption limit)
 db.js             SQLite schema and prepared statements
 auth.js           Session cookies, auth middleware and the login rate limiter
 images.js         Image file-signature sniffing
 routes/
   auth.js         Signup, login, logout, me and delete-account endpoints
   photos.js       Photo list, image, upload, edit-caption and delete endpoints
+test/
+  app.test.js     node --test smoke test (in-memory database)
 public/
   index.html      Single page app markup
   style.css       Styles (colours are CSS variables at the top)
