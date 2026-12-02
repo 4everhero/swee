@@ -4,7 +4,8 @@ const globals = require('globals');
 
 module.exports = [
   // Walao, ignore these lah, swee.db is binary one, how to lint sia
-  { ignores: ['node_modules/', 'swee.db*'] },
+  // Aiyo, ESLint don't read .gitignore one leh! Must ignore .claude/ (agent worktrees) and demo/ by hand, otherwise lint everybody's code, siao liao
+  { ignores: ['node_modules/', 'swee.db*', '.claude/', 'demo/'] },
   js.configs.recommended,
   // Config file itself also must lint meh? Aiyo, node commonjs can already lor
   { files: ['server.js', 'eslint.config.js'],

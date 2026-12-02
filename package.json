@@ -4,6 +4,9 @@
   "private": true,
   "description": "Snapchat-inspired photo sharing app (Express + SQLite)",
   "main": "server.js",
+  "engines": {
+    "node": "^22.13.0 || >=24"
+  },
   "scripts": {
     "start": "node --no-warnings server.js",
     "lint": "eslint .",
