@@ -46,13 +46,20 @@ function timeAgo(sqlDate) {
   return `${Math.floor(s / 86400)}d ago`;
 }
 
-let toastTimer;
+let toastTimer, toastTextTimer;
 function toast(msg) {
   const t = $('toast');
-  t.textContent = msg;
-  t.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+  clearTimeout(toastTextTimer);
+  // Wah, screen reader only announce when text CHANGE leh. So clear first, then set the text a bit later,
+  // otherwise same message twice got no announcement. Then clear again after fade so no stale text stay. Troublesome sia.
+  t.textContent = '';
+  t.classList.add('show');
+  toastTextTimer = setTimeout(() => { t.textContent = msg; }, 60);
+  toastTimer = setTimeout(() => {
+    t.classList.remove('show');
+    toastTextTimer = setTimeout(() => { t.textContent = ''; }, 300);
+  }, 2200);
 }
 
 // ---------- Dialog focus management ----------
@@ -73,12 +80,15 @@ function dialogOpened(root, initialFocus) {
   (initialFocus || focusables(dlg)[0] || dlg).focus();
 }
 
-function dialogClosed(root) {
+// 'target' lets caller say where focus should go if the opener is not the right place anymore
+function dialogClosed(root, target) {
   const i = dialogs.findIndex((d) => d.root === root);
   if (i < 0) return;
   const [{ opener }] = dialogs.splice(i, 1);
   if (!dialogs.length) { $('app').inert = false; $('auth').inert = false; }
-  if (opener && opener.isConnected && opener.getClientRects().length) opener.focus();
+  if (target && target.isConnected && target.getClientRects().length) target.focus();
+  else if (opener && opener.isConnected && opener.getClientRects().length) opener.focus();
+  else if (dialogs.length === 0 && $('open-upload').getClientRects().length) $('open-upload').focus();
 }
 
 // Keep Tab / Shift+Tab inside the top-most open dialog
@@ -103,6 +113,7 @@ function showAuth() {
   closeViewer();
   closeUpload();
   closeAccount();
+  $('username').focus(); // otherwise focus just disappear into <body> when screen switch. Aiyo
 }
 
 function setSignup(on) {
@@ -190,6 +201,7 @@ async function enterApp() {
   state.filterUser = null;
   syncTabs();
   await loadPhotos();
+  $('title').focus(); // tabindex=-1 heading: screen reader hear "Snaps", Tab then continue from there
 }
 
 // ---------- Feed ----------
@@ -213,7 +225,11 @@ async function loadPhotos() {
 }
 
 function syncTabs() {
-  document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === state.tab));
+  document.querySelectorAll('.tab').forEach((b) => {
+    const on = b.dataset.tab === state.tab;
+    b.classList.toggle('active', on);
+    if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+  });
   $('title').textContent = state.tab === 'mine' ? 'My Snaps' : 'Snaps';
 }
 
@@ -236,6 +252,7 @@ function render() {
     const card = document.createElement('button');
     card.type = 'button';
     card.className = 'card';
+    card.dataset.id = p.id;
     card.setAttribute('aria-label', `Snap by ${p.mine ? 'you' : p.username}${p.caption ? `: ${p.caption}` : ''}, ${timeAgo(p.createdAt)}`);
     card.style.animationDelay = `${Math.min(i, 12) * 25}ms`;
 
@@ -278,6 +295,10 @@ function renderStories() {
   const make = (label, name) => {
     const s = document.createElement('button');
     s.className = 'story';
+    s.type = 'button';
+    s.dataset.name = name || '';
+    s.setAttribute('aria-label', label); // star glyph / initial letter should not be read out
+    s.setAttribute('aria-pressed', String(state.filterUser === name));
     const ring = document.createElement('div');
     ring.className = 'ring' + (state.filterUser === name ? ' active' : '');
     const av = document.createElement('div'); av.className = 'avatar';
@@ -285,7 +306,12 @@ function renderStories() {
     ring.append(av);
     const sm = document.createElement('small'); sm.textContent = label;
     s.append(ring, sm);
-    s.onclick = () => { state.filterUser = state.filterUser === name ? null : name; render(); };
+    s.onclick = () => {
+      state.filterUser = state.filterUser === name ? null : name;
+      render();
+      // render() destroy the button we just clicked, so find the new one and give focus back. Why like that one...
+      [...$('stories').children].find((b) => b.dataset.name === (name || ''))?.focus();
+    };
     return s;
   };
   box.append(make('Everyone', null));
@@ -360,16 +386,23 @@ function openViewer(i) {
 }
 
 function closeViewer() {
+  // render() after edit/delete rebuild every card, so the old opener is dead already.
+  // Remember which photo we were on, then focus the matching new card (or nearest one). Walao, so much work for one focus.
+  const idx = state.viewing;
+  const id = visiblePhotos()[idx]?.id;
   $('viewer').classList.add('hidden');
   $('edit-form').classList.add('hidden');
   state.viewing = -1;
-  dialogClosed($('viewer'));
+  const cards = [...$('feed').querySelectorAll('.card')];
+  const card = cards.find((c) => c.dataset.id === String(id)) || cards[Math.min(Math.max(idx, 0), cards.length - 1)];
+  dialogClosed($('viewer'), card);
 }
 
 function paintViewer() {
   const list = visiblePhotos();
   const p = list[state.viewing];
   if (!p) return closeViewer();
+  const had = document.activeElement;
   $('viewer-img').src = p.url;
   $('viewer-img').alt = p.caption || `Snap by ${p.username}`;
   $('viewer-user').textContent = p.mine ? 'You' : p.username;
@@ -381,9 +414,13 @@ function paintViewer() {
   $('prev').classList.toggle('hidden', state.viewing <= 0);
   $('next').classList.toggle('hidden', state.viewing >= list.length - 1);
   // a button we were focused on may have just been hidden (prev/next/edit form), so don't let focus fall to <body>
-  const ae = document.activeElement;
-  if (!ae || ae === document.body || !ae.getClientRects().length) {
-    ($('owner-actions').classList.contains('hidden') ? $('viewer-close') : $('edit-btn')).focus();
+  if (!had || had === document.body || !had.getClientRects().length) {
+    // prev/next hidden at the ends: go to the other arrow, not Edit (else next Enter open the editor by accident)
+    const other = had === $('prev') ? $('next') : had === $('next') ? $('prev') : null;
+    let to = $('viewer-close');
+    if (other) { if (other.getClientRects().length) to = other; }
+    else if (!$('owner-actions').classList.contains('hidden')) to = $('edit-btn');
+    to.focus();
   }
 }
 
@@ -422,6 +459,16 @@ $('edit-btn').onclick = () => {
   $('edit-form').classList.remove('hidden');
   $('owner-actions').classList.add('hidden');
   $('edit-input').focus();
+};
+
+// Esc in the caption box: cancel the edit only, don't close the whole viewer. Siao, one key two meanings.
+$('edit-input').onkeydown = (e) => {
+  if (e.key !== 'Escape') return;
+  e.preventDefault();
+  e.stopPropagation();
+  $('edit-form').classList.add('hidden');
+  $('owner-actions').classList.remove('hidden');
+  $('edit-btn').focus();
 };
 
 $('edit-form').onsubmit = async (e) => {
