@@ -3,6 +3,10 @@
 // Okay okay, I try only. Don't scold me ah.
 
 const $ = (id) => document.getElementById(id);
+// Wah, now must write show/hide helpers also. Open-code classList everywhere never complain, dedupe then I kena. Aiyo.
+const show = (id) => $(id).classList.remove('hidden');
+const hide = (id) => $(id).classList.add('hidden');
+const isHidden = (id) => $(id).classList.contains('hidden');
 
 const state = {
   me: null,
@@ -30,7 +34,10 @@ async function api(url, opts = {}) {
 
 // ---------- Small helpers ----------
 const COLORS = ['#ff4f6d', '#ff9f1c', '#2ec4b6', '#7b5cff', '#6c47ff', '#e84a9d', '#3bb273'];
-const colorFor = (name) => COLORS[[...name].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORS.length];
+const ALL_AVATAR_COLOR = '#2a1840'; // the "Everyone" star avatar. Was a loose colour literal sia, aiyo.
+// Same as MAX_UPLOAD_BYTES in config.js. Cannot share with server leh, no build step, so copy lor. Sian.
+const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
+const colorFor =(name) => COLORS[[...name].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORS.length];
 
 function paintAvatar(el, name) {
   el.textContent = name[0];
@@ -57,10 +64,10 @@ function toast(msg) {
 
 // ---------- Auth ----------
 function showAuth() {
-  $('app').classList.add('hidden');
-  $('auth').classList.remove('hidden');
+  hide('app');
+  show('auth');
   closeViewer();
-  $('upload-modal').classList.add('hidden');
+  hide('upload-modal');
   closeAccount();
 }
 
@@ -105,12 +112,12 @@ function openAccount() {
   $('account-name').textContent = state.me.username;
   $('delete-password').value = '';
   $('account-error').textContent = '';
-  $('account-modal').classList.remove('hidden');
+  show('account-modal');
   $('delete-password').focus();
 }
 // Aiyo, another modal to open and close. Why everything so troublesome one? I only want to sit diam diam leh.
 function closeAccount() {
-  $('account-modal').classList.add('hidden');
+  hide('account-modal');
   $('delete-password').value = ''; // don't leave the typed password sitting in the page
   $('account-error').textContent = '';
 }
@@ -141,8 +148,8 @@ $('account-form').onsubmit = async (e) => {
 };
 
 async function enterApp() {
-  $('auth').classList.add('hidden');
-  $('app').classList.remove('hidden');
+  hide('auth');
+  show('app');
   paintAvatar($('me-avatar'), state.me.username);
   state.tab = 'all';
   state.filterUser = null;
@@ -236,7 +243,7 @@ function renderStories() {
     const ring = document.createElement('div');
     ring.className = 'ring' + (state.filterUser === name ? ' active' : '');
     const av = document.createElement('div'); av.className = 'avatar';
-    if (name) paintAvatar(av, name); else { av.textContent = '★'; av.style.background = '#2a1840'; }
+    if (name) paintAvatar(av, name); else { av.textContent = '★'; av.style.background = ALL_AVATAR_COLOR; }
     ring.append(av);
     const sm = document.createElement('small'); sm.textContent = label;
     s.append(ring, sm);
@@ -250,31 +257,29 @@ function renderStories() {
 // ---------- Upload (Create) ----------
 const fileInput = $('file');
 
+function clearPreview() {
+  hide('preview');
+  $('preview').removeAttribute('src');
+  show('drop-hint');
+  $('drop').classList.remove('has');
+}
+
+// resetUpload was copy-pasting clearPreview inside. Walao, now call it lah.
 function resetUpload() {
   $('upload-form').reset();
-  $('preview').classList.add('hidden');
-  $('preview').removeAttribute('src');
-  $('drop-hint').classList.remove('hidden');
-  $('drop').classList.remove('has');
+  clearPreview();
   $('upload-error').textContent = '';
 }
 
-$('open-upload').onclick = () => { resetUpload(); $('upload-modal').classList.remove('hidden'); };
-$('upload-cancel').onclick = () => $('upload-modal').classList.add('hidden');
-$('upload-modal').onclick = (e) => { if (e.target === $('upload-modal')) $('upload-modal').classList.add('hidden'); };
-
-function clearPreview() {
-  $('preview').classList.add('hidden');
-  $('preview').removeAttribute('src');
-  $('drop-hint').classList.remove('hidden');
-  $('drop').classList.remove('has');
-}
+$('open-upload').onclick = () => { resetUpload(); show('upload-modal'); };
+$('upload-cancel').onclick = () => hide('upload-modal');
+$('upload-modal').onclick = (e) => { if (e.target === $('upload-modal')) hide('upload-modal'); };
 
 fileInput.onchange = () => {
   const f = fileInput.files[0];
   $('upload-error').textContent = '';
   if (!f) return clearPreview(); // chooser cancelled: input is empty, so don't keep showing the old photo
-  if (f.size > 8 * 1024 * 1024) {
+  if (f.size > MAX_UPLOAD_BYTES) {
     $('upload-error').textContent = 'Photo too big lah, max 8 MB.';
     fileInput.value = '';
     return clearPreview();
@@ -282,8 +287,8 @@ fileInput.onchange = () => {
   const url = URL.createObjectURL(f);
   $('preview').src = url;
   $('preview').onload = () => URL.revokeObjectURL(url);
-  $('preview').classList.remove('hidden');
-  $('drop-hint').classList.add('hidden');
+  show('preview');
+  hide('drop-hint');
   $('drop').classList.add('has');
 };
 
@@ -296,7 +301,7 @@ $('upload-form').onsubmit = async (e) => {
   $('upload-send').disabled = true;
   try {
     await api('/api/photos', { method: 'POST', body: fd });
-    $('upload-modal').classList.add('hidden');
+    hide('upload-modal');
     toast('Snap sent! ✨');
     await loadPhotos();
   } catch (err) {
@@ -310,18 +315,21 @@ $('upload-form').onsubmit = async (e) => {
 function openViewer(i) {
   state.viewing = i;
   paintViewer();
-  $('viewer').classList.remove('hidden');
+  show('viewer');
 }
 
 function closeViewer() {
-  $('viewer').classList.add('hidden');
-  $('edit-form').classList.add('hidden');
+  hide('viewer');
+  hide('edit-form');
   state.viewing = -1;
 }
 
+// `visiblePhotos()[state.viewing]` was repeated 4 times. Aiyo, one helper lor.
+const currentPhoto = () => visiblePhotos()[state.viewing];
+
 function paintViewer() {
   const list = visiblePhotos();
-  const p = list[state.viewing];
+  const p = currentPhoto();
   if (!p) return closeViewer();
   $('viewer-img').src = p.url;
   $('viewer-user').textContent = p.mine ? 'You' : p.username;
@@ -329,7 +337,7 @@ function paintViewer() {
   paintAvatar($('viewer-avatar'), p.username);
   $('viewer-caption').textContent = p.caption;
   $('owner-actions').classList.toggle('hidden', !p.mine);
-  $('edit-form').classList.add('hidden');
+  hide('edit-form');
   $('prev').classList.toggle('hidden', state.viewing <= 0);
   $('next').classList.toggle('hidden', state.viewing >= list.length - 1);
 }
@@ -342,15 +350,15 @@ $('prev').onclick = () => step(-1);
 $('next').onclick = () => step(1);
 $('viewer-close').onclick = closeViewer;
 
-// Esc closes the sheets, even while typing in their inputs
+// Two keydown listeners merged into one lah. Wah, same behaviour, cannot change anything, so stress.
 document.addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape') return;
-  if (!$('account-modal').classList.contains('hidden')) closeAccount();
-  if (!$('upload-modal').classList.contains('hidden')) $('upload-modal').classList.add('hidden');
-});
+  // Esc closes the sheets, even while typing in their inputs
+  if (e.key === 'Escape') {
+    if (!isHidden('account-modal')) closeAccount();
+    if (!isHidden('upload-modal')) hide('upload-modal');
+  }
 
-document.addEventListener('keydown', (e) => {
-  if ($('viewer').classList.contains('hidden')) return;
+  if (isHidden('viewer')) return;
   if (e.target.tagName === 'INPUT') return;
   if (e.key === 'Escape') closeViewer();
   if (e.key === 'ArrowLeft') step(-1);
@@ -364,16 +372,16 @@ $('viewer-img').onclick = (e) => {
 };
 
 $('edit-btn').onclick = () => {
-  const p = visiblePhotos()[state.viewing];
+  const p = currentPhoto();
   $('edit-input').value = p.caption;
-  $('edit-form').classList.remove('hidden');
-  $('owner-actions').classList.add('hidden');
+  show('edit-form');
+  hide('owner-actions');
   $('edit-input').focus();
 };
 
 $('edit-form').onsubmit = async (e) => {
   e.preventDefault();
-  const p = visiblePhotos()[state.viewing];
+  const p = currentPhoto();
   try {
     const updated = await api(`/api/photos/${p.id}`, { method: 'PATCH', body: { caption: $('edit-input').value } });
     p.caption = updated.caption;
@@ -384,7 +392,7 @@ $('edit-form').onsubmit = async (e) => {
 };
 
 $('delete-btn').onclick = async () => {
-  const p = visiblePhotos()[state.viewing];
+  const p = currentPhoto();
   if (!confirm('Delete this snap? Cannot undo one ah.')) return;
   try {
     await api(`/api/photos/${p.id}`, { method: 'DELETE' });

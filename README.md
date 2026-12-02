@@ -94,7 +94,15 @@ To see sharing in action, sign up a second account in a private/incognito window
 ## Project layout
 
 ```
-server.js         Express server, SQLite schema and REST API
+server.js         Entry point: purges expired sessions and starts listening
+app.js            Builds and exports the Express app (no listen, so it can be imported for tests)
+config.js         Shared constants (port, session length, upload limit, bcrypt cost, caption limit)
+db.js             SQLite schema and prepared statements
+auth.js           Session cookies, auth middleware and the login rate limiter
+images.js         Image file-signature sniffing
+routes/
+  auth.js         Signup, login, logout, me and delete-account endpoints
+  photos.js       Photo list, image, upload, edit-caption and delete endpoints
 public/
   index.html      Single page app markup
   style.css       Styles (colours are CSS variables at the top)
