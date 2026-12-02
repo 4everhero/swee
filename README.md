@@ -121,4 +121,7 @@ All photo endpoints require login.
 ## Notes
 
 - Logins are rate limited: 10 failed attempts per IP in 15 minutes. Restarting the server resets the counter.
-- This is a local development app. Before putting it on the internet, serve it over HTTPS and add the `Secure` flag to the session cookie.
+- Responses carry a strict Content-Security-Policy (`frame-ancestors 'none'`, no inline scripts or styles), `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` and `X-Content-Type-Options: nosniff`.
+- State-changing requests (POST/PATCH/DELETE) that send an `Origin` header must match the server's own host, otherwise they get 403.
+- The session cookie gets the `Secure` flag only when the request arrived over HTTPS, so plain `http://localhost` still works. Behind a TLS-terminating proxy, set `TRUST_PROXY=1` so the server sees the original protocol (this also turns on HSTS). Set `COOKIE_SECURE=1` to force the flag regardless.
+- This is a local development app. Before putting it on the internet, serve it over HTTPS.

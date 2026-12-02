@@ -99,18 +99,26 @@ function parseCookies(header = '') {
   return out;
 }
 
-function startSession(res, userId) {
+// Secure cookie only when request really came over HTTPS (req.secure, which honours TRUST_PROXY),
+// or when forced with COOKIE_SECURE=1. Plain http://localhost dev must keep working, so never unconditional.
+// Aiyo, so many flags, I just want to diam diam stay at home leh... but security people say must do.
+const cookieSecure = (req) => req.secure || process.env.COOKIE_SECURE === '1';
+
+function startSession(req, res, userId) {
   const token = crypto.randomBytes(32).toString('hex');
   const expires = Date.now() + SESSION_DAYS * 24 * 3600 * 1000;
   q.insertSession.run(token, userId, expires);
   res.setHeader(
     'Set-Cookie',
-    `${SESSION_COOKIE}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_DAYS * 86400}`
+    `${SESSION_COOKIE}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_DAYS * 86400}${cookieSecure(req) ? '; Secure' : ''}`
   );
 }
 
-function clearCookie(res) {
-  res.setHeader('Set-Cookie', `${SESSION_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`);
+function clearCookie(req, res) {
+  res.setHeader(
+    'Set-Cookie',
+    `${SESSION_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${cookieSecure(req) ? '; Secure' : ''}`
+  );
 }
 
 // Attach req.user if cookie valid.
@@ -170,6 +178,52 @@ function noteLoginFail(ip) {
 
 // ---------- App ----------
 const app = express();
+// Set TRUST_PROXY (e.g. 1) when behind a TLS-terminating reverse proxy, so req.secure is right.
+if (process.env.TRUST_PROXY) {
+  const t = process.env.TRUST_PROXY;
+  app.set('trust proxy', /^\d+$/.test(t) ? Number(t) : t === 'true' ? true : t);
+}
+
+// Security headers. Wah, helmet one more dependency I cannot handle lor, so I write by hand. Sorry ah.
+// No inline <script>/<style> elements in the app; JS only sets styles via CSSOM, which style-src 'self' allows.
+// img-src needs blob: and data: for upload previews and the data: favicon.
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self'",
+  "img-src 'self' blob: data:",
+  "connect-src 'self'",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join('; ');
+app.use((_req, res, next) => {
+  res.setHeader('Content-Security-Policy', CSP);
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  next();
+});
+// HSTS only over HTTPS (browsers ignore it on http anyway, but keep it clean)
+app.use((req, res, next) => {
+  if (req.secure) res.setHeader('Strict-Transport-Security', 'max-age=15552000');
+  next();
+});
+
+// Origin check on state-changing requests: if browser sends Origin, it must match our own Host.
+// Requests with no Origin (curl, same-origin older browsers) pass; SameSite=Lax still covers those.
+app.use((req, res, next) => {
+  if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return next();
+  const origin = req.headers.origin;
+  if (origin) {
+    let ok = false;
+    try { ok = new URL(origin).host === req.headers.host; } catch { /* "null" or garbage origin: reject */ }
+    if (!ok) return res.status(403).json({ error: 'Cross-origin request blocked.' });
+  }
+  next();
+});
+
 app.use(express.json());
 app.use(loadUser);
 app.use(express.static(path.join(__dirname, 'public')));
@@ -190,7 +244,7 @@ app.post('/api/signup', (req, res) => {
   if (q.userByName.get(username)) return res.status(409).json({ error: 'Username already taken.' });
 
   const info = q.insertUser.run(username, bcrypt.hashSync(password, 10));
-  startSession(res, Number(info.lastInsertRowid));
+  startSession(req, res, Number(info.lastInsertRowid));
   res.status(201).json({ id: Number(info.lastInsertRowid), username });
 });
 
@@ -205,13 +259,13 @@ app.post('/api/login', (req, res) => {
     return res.status(401).json({ error: 'Wrong username or password.' });
   }
   loginFails.delete(ip);
-  startSession(res, user.id);
+  startSession(req, res, user.id);
   res.json({ id: user.id, username: user.username });
 });
 
 app.post('/api/logout', (req, res) => {
   if (req.sessionToken) q.deleteSession.run(req.sessionToken);
-  clearCookie(res);
+  clearCookie(req, res);
   res.json({ ok: true });
 });
 
@@ -229,7 +283,7 @@ app.delete('/api/account', requireAuth, (req, res) => {
     return res.status(403).json({ error: 'Wrong password.' });
   }
   q.deleteUser.run(user.id);
-  clearCookie(res);
+  clearCookie(req, res);
   res.json({ ok: true });
 });
 
