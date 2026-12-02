@@ -120,6 +120,6 @@ All photo endpoints require login.
 
 ## Notes
 
-- Logins are rate limited: 10 failed attempts per IP in 15 minutes, and 10 failed attempts per username in 15 minutes (so rotating IPs does not help). Signup is limited to 10 per IP per hour, and login/delete requests to 30 per IP per 15 minutes. Restarting the server resets the counters.
+- Logins are rate limited: 10 failed attempts per IP in 15 minutes (there is deliberately no per-username lockout, since that would let anyone lock a victim out). Signup is limited to 10 per IP per hour, and login/delete requests to 30 per IP per 15 minutes. Restarting the server resets the counters.
 - Behind a reverse proxy, set `TRUST_PROXY` (e.g. `TRUST_PROXY=1` for one proxy hop) so limits apply per real client IP instead of one shared bucket. Leave it unset when not behind a proxy.
 - This is a local development app. Before putting it on the internet, serve it over HTTPS and add the `Secure` flag to the session cookie.

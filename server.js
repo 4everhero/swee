@@ -196,9 +196,17 @@ const app = express();
 // Behind a reverse proxy every user looks like the proxy's IP, so req.ip (and the limiters) would share one bucket.
 // Set TRUST_PROXY to the number of proxy hops (e.g. 1), or a trust-proxy value like "loopback". Off by default,
 // because trusting X-Forwarded-For when there is no proxy lets anybody fake their IP. Siao, so troublesome sia.
-if (process.env.TRUST_PROXY) {
-  const v = process.env.TRUST_PROXY;
-  app.set('trust proxy', /^\d+$/.test(v) ? Number(v) : v === 'true' ? true : v);
+// "false"/"0"/empty = off. Bad value must die loudly at startup, not throw on every request. Aiyo, so many things to check, tahan already.
+const trustProxyEnv = (process.env.TRUST_PROXY ?? '').trim();
+if (trustProxyEnv && trustProxyEnv !== 'false') {
+  const v = /^\d+$/.test(trustProxyEnv) ? Number(trustProxyEnv) : trustProxyEnv === 'true' ? true : trustProxyEnv;
+  try {
+    app.set('trust proxy', v);
+    app.get('trust proxy fn')('127.0.0.1', 0); // compile errors for bad values show up here
+  } catch (err) {
+    console.error(`Invalid TRUST_PROXY value "${trustProxyEnv}": ${err.message}`);
+    process.exit(1);
+  }
 }
 app.use(express.json());
 app.use(loadUser);
@@ -235,20 +243,17 @@ app.post('/api/login', rateLimit('login', 30, LOGIN_WINDOW_MS), async (req, res,
   try {
     const ip = req.ip;
     const name = String(req.body?.username ?? '').trim();
-    // also count failures per username, so rotating IPs cannot brute-force one account (lowercased so case tricks don't dodge it)
-    const nameKey = `user:${name.toLowerCase()}`;
-    if (loginBlocked(ip) || loginBlocked(nameKey))
+    // Per-IP only. A global per-username block lets anybody lock the victim out, so cannot do that one lah.
+    if (loginBlocked(ip))
       return res.status(429).json({ error: 'Too many attempts. Try again in a few minutes.' });
     const user = q.userByName.get(name);
     // always run bcrypt, so response time doesn't reveal whether the username exists
     const match = await bcrypt.compare(String(req.body?.password ?? ''), user ? user.password_hash : DUMMY_HASH);
     if (!user || !match) {
       noteLoginFail(ip);
-      noteLoginFail(nameKey);
       return res.status(401).json({ error: 'Wrong username or password.' });
     }
     loginFails.delete(ip);
-    loginFails.delete(nameKey);
     startSession(res, user.id);
     res.json({ id: user.id, username: user.username });
   } catch (err) { next(err); }
