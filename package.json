@@ -4,10 +4,23 @@
   "private": true,
   "description": "Snapchat-inspired photo sharing app (Express + SQLite)",
   "main": "server.js",
-  "scripts": { "start": "node --no-warnings server.js" },
+  "engines": {
+    "node": "^22.13.0 || >=24"
+  },
+  "scripts": {
+    "start": "node --no-warnings server.js",
+    "test:strip": "node --test test/",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix"
+  },
   "dependencies": {
     "bcryptjs": "^2.4.3",
     "express": "^4.19.2",
-    "multer": "^1.4.5-lts.1"
+    "multer": "^2.5.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0"
   }
 }
