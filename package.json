@@ -4,7 +4,7 @@
   "private": true,
   "description": "Snapchat-inspired photo sharing app (Express + SQLite)",
   "main": "server.js",
-  "scripts": { "start": "node --no-warnings server.js" },
+  "scripts": { "start": "node --no-warnings server.js", "test:strip": "node --test test/" },
   "dependencies": {
     "bcryptjs": "^2.4.3",
     "express": "^4.19.2",

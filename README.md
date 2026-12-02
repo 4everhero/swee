@@ -7,7 +7,7 @@ Built with Node.js, Express and SQLite. Users, login sessions and the photos the
 ## Features
 
 - Sign up, log in and log out (passwords hashed with bcrypt, sessions stored in the database)
-- Upload photos (JPG, PNG, GIF or WebP, up to 8 MB) with an optional caption. Metadata (EXIF/GPS, XMP, comments) is stripped on upload; only the orientation flag is kept
+- Upload photos (JPG, PNG, GIF or WebP, up to 8 MB) with an optional caption. Metadata (EXIF/GPS, XMP, comments, data appended after the image) is stripped on upload, and photos uploaded earlier are cleaned once at startup. Only the orientation flag and colour profile are kept. Run `npm run test:strip` for the stripper tests
 - See every logged-in user's photos in a feed, filter by user with the stories row
 - Full-screen viewer with swipe-style navigation
 - Edit or delete your own photos (nobody else's)

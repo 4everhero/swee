@@ -9,7 +9,7 @@ const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
 const path = require('path');
 const { DatabaseSync } = require('node:sqlite');
-const { stripMetadata } = require('./stripmeta');
+const { stripMetadata, stripExistingPhotos } = require('./stripmeta');
 
 const PORT = process.env.PORT || 3000;
 const SESSION_DAYS = 7;
@@ -46,6 +46,13 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_photos_created ON photos(created_at DESC);
 `);
+
+// Old uploads still carry EXIF/GPS from before stripping existed. Clean them once (PRAGMA user_version guard).
+// Aiyo, I really not good at touching old data one, but cannot leave the GPS inside lah.
+{
+  const r = stripExistingPhotos(db);
+  if (!r.skipped) console.log(`Metadata migration: cleaned ${r.cleaned} photo(s), ${r.failed} unparseable left as is.`);
+}
 
 const q = {
   userByName: db.prepare('SELECT * FROM users WHERE username = ?'),
