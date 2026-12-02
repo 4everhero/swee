@@ -7,7 +7,7 @@ Built with Node.js, Express and SQLite. Users, login sessions and the photos the
 ## Features
 
 - Sign up, log in and log out (passwords hashed with bcrypt, session tokens stored hashed (SHA-256) in the database)
-- Upload photos (JPG, PNG, GIF or WebP, up to 8 MB) with an optional caption
+- Upload photos (JPG, PNG, GIF or WebP, up to 8 MB) with an optional caption. Metadata (EXIF/GPS, XMP, comments, data appended after the image) is stripped on upload, and photos uploaded earlier are cleaned once at startup. Only the orientation flag and colour profile are kept. Run `npm run test:strip` for the stripper tests
 - See every logged-in user's photos in a feed, filter by user with the stories row
 - Full-screen viewer with swipe-style navigation
 - Edit or delete your own photos (nobody else's)
@@ -16,7 +16,7 @@ Built with Node.js, Express and SQLite. Users, login sessions and the photos the
 
 ## Requirements
 
-- [Node.js](https://nodejs.org) 22.5 or newer (uses the built-in `node:sqlite` module, so there's no database to install)
+- [Node.js](https://nodejs.org) 22.13 or newer (uses the built-in `node:sqlite` module, so there's no database to install; the app itself needs 22.5+, but ESLint 10 needs 22.13+ or 24+)
 - npm (comes with Node.js)
 
 Check your version with:
@@ -54,6 +54,13 @@ To use a different port:
 
 ```bash
 PORT=4000 npm start
+```
+
+To lint the code with ESLint (or auto-fix what it can):
+
+```bash
+npm run lint
+npm run lint:fix
 ```
 
 ## How to use Swee
@@ -120,5 +127,6 @@ All photo endpoints require login.
 
 ## Notes
 
-- Logins are rate limited: 10 failed attempts per IP in 15 minutes. Restarting the server resets the counter.
+- Logins are rate limited: 10 failed attempts per IP in 15 minutes (there is deliberately no per-username lockout, since that would let anyone lock a victim out). Signup is limited to 10 per IP per hour, and login/delete requests to 30 per IP per 15 minutes. Restarting the server resets the counters.
+- Behind a reverse proxy, set `TRUST_PROXY` (e.g. `TRUST_PROXY=1` for one proxy hop) so limits apply per real client IP instead of one shared bucket. Leave it unset when not behind a proxy.
 - This is a local development app. Before putting it on the internet, serve it over HTTPS and add the `Secure` flag to the session cookie.
