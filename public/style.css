@@ -101,6 +101,7 @@ input { font: inherit; }
 .grid {
   flex: 1; overflow-y: auto; padding: 12px 12px calc(110px + var(--safe-b));
   display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; align-content: start;
+  grid-auto-rows: max-content; /* aiyo, without this rows shrink to fit the screen and cards overlap once got 5+ photos. Walao eh */
 }
 .card {
   position: relative; aspect-ratio: 3 / 4; border-radius: var(--radius); overflow: hidden;
