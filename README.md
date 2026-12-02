@@ -6,8 +6,8 @@ Built with Node.js, Express and SQLite. Users, login sessions and the photos the
 
 ## Features
 
-- Sign up, log in and log out (passwords hashed with bcrypt, sessions stored in the database)
-- Upload photos (JPG, PNG, GIF or WebP, up to 8 MB) with an optional caption
+- Sign up, log in and log out (passwords hashed with bcrypt, session tokens stored hashed (SHA-256) in the database)
+- Upload photos (JPG, PNG, GIF or WebP, up to 8 MB) with an optional caption. Metadata (EXIF/GPS, XMP, comments, data appended after the image) is stripped on upload, and photos uploaded earlier are cleaned once at startup. Only the orientation flag and colour profile are kept. Run `npm run test:strip` for the stripper tests
 - See every logged-in user's photos in a feed, filter by user with the stories row
 - Full-screen viewer with swipe-style navigation
 - Edit or delete your own photos (nobody else's)
@@ -16,7 +16,7 @@ Built with Node.js, Express and SQLite. Users, login sessions and the photos the
 
 ## Requirements
 
-- [Node.js](https://nodejs.org) 22.5 or newer (uses the built-in `node:sqlite` module, so there's no database to install)
+- [Node.js](https://nodejs.org) 22.13 or newer (uses the built-in `node:sqlite` module, so there's no database to install; the app itself needs 22.5+, but ESLint 10 needs 22.13+ or 24+)
 - npm (comes with Node.js)
 
 Check your version with:
@@ -54,6 +54,13 @@ To use a different port:
 
 ```bash
 PORT=4000 npm start
+```
+
+To lint the code with ESLint (or auto-fix what it can):
+
+```bash
+npm run lint
+npm run lint:fix
 ```
 
 ## How to use Swee
@@ -103,16 +110,19 @@ Runs the `node --test` suite in `test/`. The tests set `SWEE_DB=:memory:` before
 
 ```
 server.js         Entry point: purges expired sessions and starts listening
-app.js            Builds and exports the Express app (no listen, so it can be imported for tests)
+app.js            Builds and exports the Express app: security headers, Origin check, routes (no listen, so it can be imported for tests)
 config.js         Shared constants (port, DB path via SWEE_DB, session length, upload limit, bcrypt cost, caption limit)
-db.js             SQLite schema and prepared statements
-auth.js           Session cookies, auth middleware and the login rate limiter
+db.js             SQLite schema, prepared statements and startup migrations
+auth.js           Session cookies (hashed tokens), auth middleware and the rate limiters
 images.js         Image file-signature sniffing
+stripmeta.js      Strips EXIF/GPS and other metadata from uploads (and cleans old photos once)
+eslint.config.js  ESLint config
 routes/
   auth.js         Signup, login, logout, me and delete-account endpoints
   photos.js       Photo list, image, upload, edit-caption and delete endpoints
 test/
   app.test.js     node --test smoke test (in-memory database)
+  stripmeta.test.js  Tests for the metadata stripper
 public/
   index.html      Single page app markup
   style.css       Styles (colours are CSS variables at the top)
@@ -138,5 +148,10 @@ All photo endpoints require login.
 
 ## Notes
 
-- Logins are rate limited: 10 failed attempts per IP in 15 minutes. Restarting the server resets the counter.
-- This is a local development app. Before putting it on the internet, serve it over HTTPS and add the `Secure` flag to the session cookie.
+- Logins are rate limited: 10 failed attempts per IP in 15 minutes (there is deliberately no per-username lockout, since that would let anyone lock a victim out). Signup is limited to 10 per IP per hour, and login/delete requests to 30 per IP per 15 minutes. Restarting the server resets the counters.
+- Behind a reverse proxy, set `TRUST_PROXY` (e.g. `TRUST_PROXY=1` for one proxy hop) so limits apply per real client IP instead of one shared bucket. Leave it unset when not behind a proxy.
+- Responses carry a strict Content-Security-Policy (`frame-ancestors 'none'`, no inline scripts or styles), `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` and `X-Content-Type-Options: nosniff`.
+- State-changing requests (POST/PATCH/DELETE) that send an `Origin` header must match the server's own host, otherwise they get 403.
+- The session cookie gets the `Secure` flag only when the request arrived over HTTPS, so plain `http://localhost` still works. Behind a TLS-terminating proxy, set `TRUST_PROXY=1` (or `true`, a hop count, or a proxy IP/subnet; unset, empty or `false` means off) so the server sees the original protocol (this also turns on HSTS). The proxy must send `X-Forwarded-Proto` and, if it rewrites `Host` (nginx's default `proxy_pass` does), `X-Forwarded-Host` too (`proxy_set_header X-Forwarded-Host $host;`), because the Origin check compares `Origin` with the forwarded host when `TRUST_PROXY` is on. Without `TRUST_PROXY` those headers are ignored.
+- `COOKIE_SECURE=1` forces the `Secure` flag regardless of protocol. Use it only for HTTPS deployments: over plain `http://localhost` Safari drops the cookie and login will appear not to work.
+- This is a local development app. Before putting it on the internet, serve it over HTTPS.

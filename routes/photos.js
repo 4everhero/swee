@@ -4,6 +4,7 @@ const multer = require('multer');
 const { q } = require('../db');
 const { requireAuth } = require('../auth');
 const { sniffImageType } = require('../images');
+const { stripMetadata } = require('../stripmeta');
 const { MAX_UPLOAD_BYTES, MAX_UPLOAD_MB, ALLOWED_TYPES, CAPTION_MAX } = require('../config');
 
 const router = express.Router();
@@ -74,10 +75,19 @@ router.post('/photos', requireAuth, (req, res) => {
       const realType = sniffImageType(req.file.buffer);
       if (!realType) throw new UploadError(400, 'That file is not a valid JPG, PNG, GIF or WebP image.');
 
+      // Strip EXIF/GPS/XMP etc before storing. Aiyo, so many things leak one, privacy sia.
+      // Malformed file throws, so it lands in the same invalid-image 400 as the sniff check above.
+      let clean;
+      try {
+        clean = stripMetadata(req.file.buffer, realType);
+      } catch {
+        throw new UploadError(400, 'That file is not a valid JPG, PNG, GIF or WebP image.');
+      }
+
       // The upload streams in asynchronously, so the account may have been deleted (e.g. from another device)
       // since requireAuth ran. Aiyo, check again, else the FOREIGN KEY error throws here and kills the server.
       if (!q.userById.get(req.user.id)) throw new UploadError(401, 'Your account no longer exists.');
-      const info = q.insertPhoto.run(req.user.id, cleanCaption(req.body.caption), realType, req.file.buffer);
+      const info = q.insertPhoto.run(req.user.id, cleanCaption(req.body.caption), realType, clean);
       const meta = q.photoMeta.get(Number(info.lastInsertRowid));
       res.status(201).json(publicPhoto(meta, req.user));
     } catch (e) {
