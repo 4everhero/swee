@@ -1,0 +1,13 @@
+{
+  "name": "swee",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Snapchat-inspired photo sharing app (Express + SQLite)",
+  "main": "server.js",
+  "scripts": { "start": "node --no-warnings server.js" },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "express": "^4.19.2",
+    "multer": "^1.4.5-lts.1"
+  }
+}

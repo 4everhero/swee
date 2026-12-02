@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Swee</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23FF7EB6'/%3E%3Cpath d='M30 10C32 25 38 31 53 33 38 35 32 41 30 56 28 41 22 35 7 33 22 31 28 25 30 10z' fill='%23fff' stroke='%232A1840' stroke-width='3' stroke-linejoin='round'/%3E%3Cpath d='M48 8c1 5 3 7 8 8-5 1-7 3-8 8-1-5-3-7-8-8 5-1 7-3 8-8z' fill='%236C47FF' stroke='%232A1840' stroke-width='2.4' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- ============ AUTH ============ -->
+<main id="auth" class="auth hidden">
+  <div class="auth-top">
+    <svg class="logo" viewBox="0 0 64 64" aria-hidden="true">
+      <path d="M30 10C32 25 38 31 53 33 38 35 32 41 30 56 28 41 22 35 7 33 22 31 28 25 30 10z"
+            fill="#fff" stroke="#2A1840" stroke-width="3" stroke-linejoin="round"/>
+      <path d="M48 8c1 5 3 7 8 8-5 1-7 3-8 8-1-5-3-7-8-8 5-1 7-3 8-8z"
+            fill="#6C47FF" stroke="#2A1840" stroke-width="2.4" stroke-linejoin="round"/>
+    </svg>
+    <h1>Swee</h1>
+    <p id="auth-sub">Log in to see what your friends snapped</p>
+  </div>
+
+  <form id="auth-form" class="auth-card" autocomplete="on">
+    <input id="username" name="username" placeholder="Username" autocomplete="username" required minlength="3" maxlength="20">
+    <input id="password" name="password" type="password" placeholder="Password" autocomplete="current-password" required minlength="6">
+    <p id="auth-error" class="error" role="alert"></p>
+    <button id="auth-submit" class="btn btn-blue" type="submit">Log In</button>
+    <button id="auth-toggle" class="btn btn-ghost" type="button">New here? Sign Up</button>
+  </form>
+</main>
+
+<!-- ============ APP ============ -->
+<div id="app" class="app hidden">
+  <header class="topbar">
+    <div class="avatar" id="me-avatar" title="You"></div>
+    <h2 id="title">Snaps</h2>
+    <button class="icon-btn" id="logout" title="Log out" aria-label="Log out">
+      <svg viewBox="0 0 24 24"><path d="M9 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h4M16 8l4 4-4 4M20 12H9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+  </header>
+
+  <section id="stories" class="stories" aria-label="Friends"></section>
+
+  <main id="feed" class="grid" aria-live="polite"></main>
+  <p id="empty" class="empty hidden"></p>
+
+  <nav class="bottom">
+    <button class="tab active" data-tab="all">
+      <svg viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+      <span>Friends</span>
+    </button>
+    <button class="shutter" id="open-upload" aria-label="Upload a snap"><span></span></button>
+    <button class="tab" data-tab="mine">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      <span>My Snaps</span>
+    </button>
+  </nav>
+</div>
+
+<!-- ============ UPLOAD SHEET ============ -->
+<div id="upload-modal" class="modal hidden">
+  <form id="upload-form" class="sheet">
+    <h3>New Snap</h3>
+    <label class="drop" id="drop">
+      <input id="file" type="file" accept="image/jpeg,image/png,image/gif,image/webp" hidden>
+      <img id="preview" class="hidden" alt="Preview">
+      <div id="drop-hint">
+        <svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.5" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+        <span>Tap to choose a photo</span>
+      </div>
+    </label>
+    <input id="caption" placeholder="Add a caption…" maxlength="200">
+    <p id="upload-error" class="error"></p>
+    <div class="row">
+      <button type="button" class="btn btn-ghost" id="upload-cancel">Cancel</button>
+      <button type="submit" class="btn btn-blue" id="upload-send">Send ➤</button>
+    </div>
+  </form>
+</div>
+
+<!-- ============ VIEWER ============ -->
+<div id="viewer" class="viewer hidden">
+  <img id="viewer-img" alt="">
+  <div class="viewer-top">
+    <div class="avatar" id="viewer-avatar"></div>
+    <div class="who"><b id="viewer-user"></b><small id="viewer-time"></small></div>
+    <button class="icon-btn light" id="viewer-close" aria-label="Close">✕</button>
+  </div>
+  <div class="viewer-bottom">
+    <p id="viewer-caption"></p>
+    <form id="edit-form" class="edit hidden">
+      <input id="edit-input" maxlength="200" placeholder="Caption">
+      <button class="btn btn-blue" type="submit">Save</button>
+    </form>
+    <div id="owner-actions" class="actions hidden">
+      <button class="btn btn-light" id="edit-btn">✎ Edit caption</button>
+      <button class="btn btn-red" id="delete-btn">🗑 Delete</button>
+    </div>
+  </div>
+  <button class="nav prev" id="prev" aria-label="Previous">‹</button>
+  <button class="nav next" id="next" aria-label="Next">›</button>
+</div>
+
+<div id="toast" class="toast"></div>
+<script src="app.js"></script>
+</body>
+</html>
