@@ -307,7 +307,6 @@ app.delete('/api/photos/:id', requireAuth, (req, res) => {
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found.' }));
 
 // Last-resort error handler: always answer in JSON (e.g. malformed JSON body gets 400, not an HTML page)
-// eslint-disable-next-line no-unused-vars
 app.use((err, _req, res, _next) => {
   const status = err.status && err.status >= 400 && err.status < 500 ? err.status : 500;
   if (status === 500) console.error(err);

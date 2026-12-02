@@ -16,7 +16,7 @@ Built with Node.js, Express and SQLite. Users, login sessions and the photos the
 
 ## Requirements
 
-- [Node.js](https://nodejs.org) 22.5 or newer (uses the built-in `node:sqlite` module, so there's no database to install)
+- [Node.js](https://nodejs.org) 22.13 or newer (uses the built-in `node:sqlite` module, so there's no database to install; the app itself needs 22.5+, but ESLint 10 needs 22.13+ or 24+)
 - npm (comes with Node.js)
 
 Check your version with:
@@ -54,6 +54,13 @@ To use a different port:
 
 ```bash
 PORT=4000 npm start
+```
+
+To lint the code with ESLint (or auto-fix what it can):
+
+```bash
+npm run lint
+npm run lint:fix
 ```
 
 ## How to use Swee
