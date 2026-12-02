@@ -56,6 +56,13 @@ To use a different port:
 PORT=4000 npm start
 ```
 
+To lint the code with ESLint (or auto-fix what it can):
+
+```bash
+npm run lint
+npm run lint:fix
+```
+
 ## How to use Swee
 
 ### 1. Create an account
