@@ -117,23 +117,31 @@ function parseCookies(header = '') {
   return out;
 }
 
+// Secure cookie only when request really came over HTTPS (req.secure, which honours TRUST_PROXY),
+// or when forced with COOKIE_SECURE=1. Plain http://localhost dev must keep working, so never unconditional.
+// Aiyo, so many flags, I just want to diam diam stay at home leh... but security people say must do.
+const cookieSecure = (req) => req.secure || process.env.COOKIE_SECURE === '1';
+
 // Aiyo, boss, why must I do crypto one... I only know how to chope seats lah. But okay, sha256 only, cannot blame me ah.
 function hashToken(token) {
   return crypto.createHash('sha256').update(token).digest('hex');
 }
 
-function startSession(res, userId) {
+function startSession(req, res, userId) {
   const token = crypto.randomBytes(32).toString('hex');
   const expires = Date.now() + SESSION_DAYS * 24 * 3600 * 1000;
   q.insertSession.run(hashToken(token), userId, expires);
   res.setHeader(
     'Set-Cookie',
-    `${SESSION_COOKIE}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_DAYS * 86400}`
+    `${SESSION_COOKIE}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_DAYS * 86400}${cookieSecure(req) ? '; Secure' : ''}`
   );
 }
 
-function clearCookie(res) {
-  res.setHeader('Set-Cookie', `${SESSION_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`);
+function clearCookie(req, res) {
+  res.setHeader(
+    'Set-Cookie',
+    `${SESSION_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${cookieSecure(req) ? '; Secure' : ''}`
+  );
 }
 
 // Attach req.user if cookie valid.
@@ -216,6 +224,7 @@ setInterval(() => {
 
 // ---------- App ----------
 const app = express();
+try {
 // Behind a reverse proxy every user looks like the proxy's IP, so req.ip (and the limiters) would share one bucket.
 // Set TRUST_PROXY to the number of proxy hops (e.g. 1), or a trust-proxy value like "loopback". Off by default,
 // because trusting X-Forwarded-For when there is no proxy lets anybody fake their IP. Siao, so troublesome sia.
@@ -224,6 +233,60 @@ if (process.env.TRUST_PROXY && process.env.TRUST_PROXY !== 'false') {
   const v = process.env.TRUST_PROXY;
   app.set('trust proxy', /^\d+$/.test(v) ? Number(v) : v === 'true' ? true : v);
 }
+} catch (err) {
+  console.error(`Invalid TRUST_PROXY value "${process.env.TRUST_PROXY}": ${err.message}`);
+  process.exit(1);
+}
+
+// Security headers. Wah, helmet one more dependency I cannot handle lor, so I write by hand. Sorry ah.
+// No inline <script>/<style> elements in the app; JS only sets styles via CSSOM, which style-src 'self' allows.
+// img-src needs blob: and data: for upload previews and the data: favicon.
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self'",
+  "img-src 'self' blob: data:",
+  "connect-src 'self'",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join('; ');
+app.use((_req, res, next) => {
+  res.setHeader('Content-Security-Policy', CSP);
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  next();
+});
+// HSTS only over HTTPS (browsers ignore it on http anyway, but keep it clean)
+app.use((req, res, next) => {
+  if (req.secure) res.setHeader('Strict-Transport-Security', 'max-age=15552000');
+  next();
+});
+
+// Origin check on state-changing requests: if browser sends Origin, it must match our own Host.
+// Requests with no Origin (curl, same-origin older browsers) pass; SameSite=Lax still covers those.
+app.use((req, res, next) => {
+  if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return next();
+  const origin = req.headers.origin;
+  if (origin) {
+    // Behind a proxy that rewrites Host (nginx default), real host is in X-Forwarded-Host, but ONLY trust it
+    // when TRUST_PROXY is on. Compare lowercase, host+port. Walao, so many cases, I only want to sit corner lah.
+    let host = String(req.headers.host || '');
+    if (app.get('trust proxy') && req.headers['x-forwarded-host']) {
+      host = String(req.headers['x-forwarded-host']).split(',')[0].trim();
+    }
+    let ok = false;
+    try {
+      const o = new URL(origin);
+      ok = o.host.toLowerCase() === new URL(`${o.protocol}//${host}`).host.toLowerCase();
+    } catch { /* "null", garbage origin or garbage host: reject */ }
+    if (!ok) return res.status(403).json({ error: 'Cross-origin request blocked.' });
+  }
+  next();
+});
+
 app.use(express.json());
 app.use(loadUser);
 app.use(express.static(path.join(__dirname, 'public')));
@@ -250,7 +313,7 @@ app.post('/api/signup', rateLimit('signup', 10, 60 * 60 * 1000), async (req, res
     // somebody may have grabbed the name while we were hashing; check again, don't just crash lah
     if (q.userByName.get(username)) return res.status(409).json({ error: 'Username already taken.' });
     const info = q.insertUser.run(username, hash);
-    startSession(res, Number(info.lastInsertRowid));
+    startSession(req, res, Number(info.lastInsertRowid));
     res.status(201).json({ id: Number(info.lastInsertRowid), username });
   } catch (err) { next(err); }
 });
@@ -270,14 +333,14 @@ app.post('/api/login', rateLimit('login', 30, LOGIN_WINDOW_MS), async (req, res,
       return res.status(401).json({ error: 'Wrong username or password.' });
     }
     loginFails.delete(ip);
-    startSession(res, user.id);
+    startSession(req, res, user.id);
     res.json({ id: user.id, username: user.username });
   } catch (err) { next(err); }
 });
 
 app.post('/api/logout', (req, res) => {
   if (req.sessionToken) q.deleteSession.run(hashToken(req.sessionToken));
-  clearCookie(res);
+  clearCookie(req, res);
   res.json({ ok: true });
 });
 
@@ -296,7 +359,7 @@ app.delete('/api/account', requireAuth, rateLimit('delete', 30, LOGIN_WINDOW_MS)
       return res.status(403).json({ error: 'Wrong password.' });
     }
     q.deleteUser.run(user.id);
-    clearCookie(res);
+    clearCookie(req, res);
     res.json({ ok: true });
   } catch (err) { next(err); }
 });

@@ -129,4 +129,8 @@ All photo endpoints require login.
 
 - Logins are rate limited: 10 failed attempts per IP in 15 minutes (there is deliberately no per-username lockout, since that would let anyone lock a victim out). Signup is limited to 10 per IP per hour, and login/delete requests to 30 per IP per 15 minutes. Restarting the server resets the counters.
 - Behind a reverse proxy, set `TRUST_PROXY` (e.g. `TRUST_PROXY=1` for one proxy hop) so limits apply per real client IP instead of one shared bucket. Leave it unset when not behind a proxy.
-- This is a local development app. Before putting it on the internet, serve it over HTTPS and add the `Secure` flag to the session cookie.
+- Responses carry a strict Content-Security-Policy (`frame-ancestors 'none'`, no inline scripts or styles), `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` and `X-Content-Type-Options: nosniff`.
+- State-changing requests (POST/PATCH/DELETE) that send an `Origin` header must match the server's own host, otherwise they get 403.
+- The session cookie gets the `Secure` flag only when the request arrived over HTTPS, so plain `http://localhost` still works. Behind a TLS-terminating proxy, set `TRUST_PROXY=1` (or `true`, a hop count, or a proxy IP/subnet; unset, empty or `false` means off) so the server sees the original protocol (this also turns on HSTS). The proxy must send `X-Forwarded-Proto` and, if it rewrites `Host` (nginx's default `proxy_pass` does), `X-Forwarded-Host` too (`proxy_set_header X-Forwarded-Host $host;`), because the Origin check compares `Origin` with the forwarded host when `TRUST_PROXY` is on. Without `TRUST_PROXY` those headers are ignored.
+- `COOKIE_SECURE=1` forces the `Secure` flag regardless of protocol. Use it only for HTTPS deployments: over plain `http://localhost` Safari drops the cookie and login will appear not to work.
+- This is a local development app. Before putting it on the internet, serve it over HTTPS.
