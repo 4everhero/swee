@@ -179,9 +179,12 @@ function noteLoginFail(ip) {
 // ---------- App ----------
 const app = express();
 // Set TRUST_PROXY (e.g. 1) when behind a TLS-terminating reverse proxy, so req.secure is right.
-if (process.env.TRUST_PROXY) {
-  const t = process.env.TRUST_PROXY;
-  app.set('trust proxy', /^\d+$/.test(t) ? Number(t) : t === 'true' ? true : t);
+// Unset/empty/'false' = off. Bad value = Express throws, so exit at startup lah, not fail every request. Aiyo.
+try {
+if (process.env.TRUST_PROXY && process.env.TRUST_PROXY !== 'false') { const v = process.env.TRUST_PROXY; app.set('trust proxy', /^\d+$/.test(v) ? Number(v) : v === 'true' ? true : v); }
+} catch (err) {
+  console.error(`Invalid TRUST_PROXY value "${process.env.TRUST_PROXY}": ${err.message}`);
+  process.exit(1);
 }
 
 // Security headers. Wah, helmet one more dependency I cannot handle lor, so I write by hand. Sorry ah.
@@ -217,8 +220,17 @@ app.use((req, res, next) => {
   if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return next();
   const origin = req.headers.origin;
   if (origin) {
+    // Behind a proxy that rewrites Host (nginx default), real host is in X-Forwarded-Host, but ONLY trust it
+    // when TRUST_PROXY is on. Compare lowercase, host+port. Walao, so many cases, I only want to sit corner lah.
+    let host = String(req.headers.host || '');
+    if (app.get('trust proxy') && req.headers['x-forwarded-host']) {
+      host = String(req.headers['x-forwarded-host']).split(',')[0].trim();
+    }
     let ok = false;
-    try { ok = new URL(origin).host === req.headers.host; } catch { /* "null" or garbage origin: reject */ }
+    try {
+      const o = new URL(origin);
+      ok = o.host.toLowerCase() === new URL(`${o.protocol}//${host}`).host.toLowerCase();
+    } catch { /* "null", garbage origin or garbage host: reject */ }
     if (!ok) return res.status(403).json({ error: 'Cross-origin request blocked.' });
   }
   next();
