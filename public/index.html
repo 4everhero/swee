@@ -35,7 +35,7 @@
 <div id="app" class="app hidden">
   <header class="topbar">
     <div class="avatar" id="me-avatar" title="Account" role="button" tabindex="0" aria-label="Account"></div>
-    <h2 id="title">Snaps</h2>
+    <h2 id="title" tabindex="-1">Snaps</h2>
     <button class="icon-btn" id="logout" title="Log out" aria-label="Log out">
       <svg viewBox="0 0 24 24"><path d="M9 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h4M16 8l4 4-4 4M20 12H9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </button>
@@ -61,19 +61,19 @@
 
 <!-- ============ UPLOAD SHEET ============ -->
 <div id="upload-modal" class="modal hidden">
-  <form id="upload-form" class="sheet">
-    <h3>New Snap</h3>
+  <form id="upload-form" class="sheet" role="dialog" aria-modal="true" aria-labelledby="upload-title">
+    <h3 id="upload-title">New Snap</h3>
     <label class="drop" id="drop">
-      <input id="file" type="file" accept="image/jpeg,image/png,image/gif,image/webp" hidden>
-      <img id="preview" class="hidden" alt="Preview">
+      <input id="file" class="vh" type="file" accept="image/jpeg,image/png,image/gif,image/webp" aria-label="Choose a photo">
+      <img id="preview" class="hidden" alt="Preview of the chosen photo">
       <div id="drop-hint">
         <svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.5" fill="none" stroke="currentColor" stroke-width="2"/></svg>
         <span>Tap to choose a photo</span>
       </div>
     </label>
-    <input id="caption" placeholder="Add a caption…" maxlength="200">
+    <input id="caption" placeholder="Add a caption…" aria-label="Caption" maxlength="200">
     <progress id="upload-progress" class="hidden" max="100" value="0" aria-label="Upload progress"></progress>
-    <p id="upload-error" class="error"></p>
+    <p id="upload-error" class="error" role="alert"></p>
     <div class="row">
       <button type="button" class="btn btn-ghost" id="upload-cancel">Cancel</button>
       <button type="submit" class="btn btn-blue" id="upload-send">Send ➤</button>
@@ -85,13 +85,13 @@
 <!-- Walao, one more sheet to write. HTML again... cannot, cannot, my hands also tired already lah. -->
 
 <div id="account-modal" class="modal hidden">
-  <form id="account-form" class="sheet" autocomplete="off">
-    <h3>Your account</h3>
+  <form id="account-form" class="sheet" autocomplete="off" role="dialog" aria-modal="true" aria-labelledby="account-title">
+    <h3 id="account-title">Your account</h3>
     <p class="muted">Signed in as <b id="account-name"></b></p>
     <div class="danger-zone">
       <h4>Delete account</h4>
       <p class="muted">This permanently deletes your account and every photo you posted. It can't be undone.</p>
-      <input id="delete-password" type="password" placeholder="Enter your password to confirm" autocomplete="current-password">
+      <input id="delete-password" type="password" aria-label="Password" placeholder="Enter your password to confirm" autocomplete="current-password">
       <p id="account-error" class="error" role="alert"></p>
     </div>
     <div class="row">
@@ -102,7 +102,7 @@
 </div>
 
 <!-- ============ VIEWER ============ -->
-<div id="viewer" class="viewer hidden">
+<div id="viewer" class="viewer hidden" role="dialog" aria-modal="true" aria-label="Snap viewer">
   <img id="viewer-img" alt="">
   <div class="viewer-top">
     <div class="avatar" id="viewer-avatar"></div>
@@ -112,7 +112,7 @@
   <div class="viewer-bottom">
     <p id="viewer-caption"></p>
     <form id="edit-form" class="edit hidden">
-      <input id="edit-input" maxlength="200" placeholder="Caption">
+      <input id="edit-input" maxlength="200" placeholder="Caption" aria-label="Caption">
       <button class="btn btn-blue" type="submit">Save</button>
     </form>
     <div id="owner-actions" class="actions hidden">
@@ -124,7 +124,7 @@
   <button class="nav next" id="next" aria-label="Next">›</button>
 </div>
 
-<div id="toast" class="toast"></div>
+<div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
 <script src="app.js"></script>
 </body>
 </html>

@@ -5,9 +5,9 @@
 :root {
   --brand: #ff7eb6;
   --accent: #6c47ff;
-  --red: #e5383b;
+  --red: #d62b32; /* was #e5383b: white text on it only 4.2:1, aiyo */
   --ink: #2a1840;
-  --muted: #8a8f98;
+  --muted: #666b75; /* darkened from #8a8f98: aiyo, that grey only 3.3:1 on white, fail AA */
   --bg: #fff;
   --line: #ececec;
   --radius: 22px;
@@ -33,7 +33,7 @@ input { font: inherit; }
 .auth-top { text-align: center; padding: 12vh 24px 0; }
 .logo { width: 96px; height: 96px; filter: drop-shadow(0 4px 0 rgba(0,0,0,.08)); }
 .auth h1 { margin: 10px 0 4px; font-size: 38px; font-weight: 900; letter-spacing: -1px; }
-.auth p { margin: 0; font-weight: 600; opacity: .7; }
+.auth p { margin: 0; font-weight: 600; color: #3a2358; } /* solid colour, not opacity: .7 opacity on pink only 4.3:1. Walao */
 .auth-card {
   background: #fff; border-radius: 28px 28px 0 0;
   padding: 28px 24px calc(28px + var(--safe-b));
@@ -108,6 +108,9 @@ input { font: inherit; }
   background: #e9e9ec; cursor: pointer; transition: transform .12s ease;
   animation: pop .25s ease both;
 }
+/* card is a real <button> now, so strip the default button look */
+button.card { display: block; width: 100%; padding: 0; border: 0; font: inherit; text-align: left; color: inherit; }
+.card:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 .card:active { transform: scale(.97); }
 .card img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .card::after {
@@ -155,6 +158,13 @@ input { font: inherit; }
   display: grid; place-items: center; aspect-ratio: 4 / 3; border-radius: 20px;
   border: 3px dashed #d6d6da; background: #f6f6f7; cursor: pointer; overflow: hidden; color: var(--muted); font-weight: 700;
 }
+/* visually hidden but still focusable (the "hidden" attribute made the file input unreachable by keyboard) */
+.vh { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.drop { position: relative; }
+.drop:has(input:focus-visible) { outline: 3px solid var(--accent); outline-offset: 2px; } /* keyboard only, not mouse click */
+/* old browser no :has() support, ah okay fallback lor, ring on mouse click also never mind */
+@supports not selector(:has(*)) { .drop:focus-within { outline: 3px solid var(--accent); outline-offset: 2px; } }
+#title:focus { outline: none; }
 .drop.has { border-style: solid; border-color: transparent; background: #000; }
 .drop svg { width: 44px; height: 44px; display: block; margin: 0 auto 6px; }
 .drop #drop-hint { text-align: center; }
@@ -215,7 +225,7 @@ input { font: inherit; }
   border: 2px solid #f6c9cb; background: #fff5f5; border-radius: 18px; padding: 14px 16px;
   display: flex; flex-direction: column; gap: 10px;
 }
-.danger-zone h4 { margin: 0; font-size: 16px; color: var(--red); }
+.danger-zone h4 { margin: 0; font-size: 16px; color: #b3202a; } /* darker red for AA contrast on the pale box */
 .danger-zone input {
   width: 100%; padding: 13px 16px; border-radius: 14px; border: 2px solid var(--line); background: #fff; outline: none; font-size: 16px;
 }
@@ -229,3 +239,6 @@ input { font: inherit; }
 #upload-progress::-webkit-progress-bar { background: rgba(108,71,255,.15); }
 #upload-progress::-webkit-progress-value { background: linear-gradient(90deg, var(--accent), var(--brand)); transition: width .2s; }
 #upload-progress::-moz-progress-bar { background: linear-gradient(90deg, var(--accent), var(--brand)); }
+.grid.loading { opacity: .5; transition: opacity .15s; }
+/* Retry button centre, I also don't know why inline style not good, but reviewer say must move here. Aiyo. */
+.retry-btn { display: block; margin: 14px auto 0; }

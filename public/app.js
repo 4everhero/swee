@@ -30,7 +30,12 @@ async function api(url, opts = {}) {
 // Aiyo, copy-paste twice then later fix one forget the other... must share lah, sian.
 function checkApi(status, data) {
   if (status === 401 && state.me) { state.me = null; showAuth(); }
-  if (status < 200 || status >= 300) throw new Error(data.error || 'Something went wrong.');
+  if (status < 200 || status >= 300) {
+    // Aiyo, need attach status leh, otherwise how to know is 404 or not. Siao liao.
+    const err = new Error(data.error || 'Something went wrong.');
+    err.status = status;
+    throw err;
+  }
   return data;
 }
 
@@ -52,13 +57,81 @@ function timeAgo(sqlDate) {
   return `${Math.floor(s / 86400)}d ago`;
 }
 
-let toastTimer;
+let toastTimer, toastTextTimer;
 function toast(msg) {
   const t = $('toast');
-  t.textContent = msg;
-  t.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+  clearTimeout(toastTextTimer);
+  // Wah, screen reader only announce when text CHANGE leh. So clear first, then set the text a bit later,
+  // otherwise same message twice got no announcement. Then clear again after fade so no stale text stay. Troublesome sia.
+  t.textContent = '';
+  t.classList.add('show');
+  toastTextTimer = setTimeout(() => { t.textContent = msg; }, 60);
+  toastTimer = setTimeout(() => {
+    t.classList.remove('show');
+    toastTextTimer = setTimeout(() => { t.textContent = ''; }, 300);
+  }, 2200);
+}
+
+// ---------- Dialog focus management ----------
+// Aiyo, focus trap and focus return... this one really not my thing leh, cannot one. But okay lor, I try, don't scold.
+// Stack of open dialogs so each remembers who opened it and gives focus back on close.
+const dialogs = [];
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), textarea, select, [tabindex]:not([tabindex="-1"])';
+
+function focusables(root) {
+  return [...root.querySelectorAll(FOCUSABLE)].filter((el) => el.getClientRects().length);
+}
+
+function dialogOpened(root, initialFocus) {
+  if (!dialogs.some((d) => d.root === root)) dialogs.push({ root, opener: document.activeElement });
+  $('app').inert = true; // background not reachable while a modal is open
+  $('auth').inert = true;
+  const dlg = root.matches('[role=dialog]') ? root : root.querySelector('[role=dialog]');
+  (initialFocus || focusables(dlg)[0] || dlg).focus();
+}
+
+// 'target' lets caller say where focus should go if the opener is not the right place anymore
+function dialogClosed(root, target) {
+  const i = dialogs.findIndex((d) => d.root === root);
+  if (i < 0) return;
+  const [{ opener }] = dialogs.splice(i, 1);
+  if (!dialogs.length) { $('app').inert = false; $('auth').inert = false; }
+  if (target && target.isConnected && target.getClientRects().length) target.focus();
+  else if (opener && opener.isConnected && opener.getClientRects().length) opener.focus();
+  else if (dialogs.length === 0 && $('open-upload').getClientRects().length) $('open-upload').focus();
+}
+
+// Keep Tab / Shift+Tab inside the top-most open dialog
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Tab' || !dialogs.length) return;
+  const root = dialogs[dialogs.length - 1].root;
+  const items = focusables(root);
+  if (!items.length) { e.preventDefault(); return; }
+  const first = items[0], last = items[items.length - 1];
+  if (!root.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+  else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+});
+
+function openUpload() {
+  // Reset sending state too, in case previous try left button/bar half-way. Sian, so many things to reset.
+  $('upload-send').textContent = 'Send ➤';
+  $('upload-send').disabled = false;
+  $('upload-cancel').disabled = false;
+  $('upload-progress').classList.add('hidden');
+  resetUpload();
+  $('upload-modal').classList.remove('hidden');
+  dialogOpened($('upload-modal'), $('file'));
+}
+
+// Aiyo, closing the sheet also must kill the upload in flight, if not the snap
+// still get posted after user thought already cancel. Why I always must think of this one... sian.
+let uploadXhr = null;
+function closeUpload() {
+  if (uploadXhr) uploadXhr.abort(); // onabort handler resets the Send button
+  $('upload-modal').classList.add('hidden');
+  dialogClosed($('upload-modal'));
 }
 
 // ---------- Auth ----------
@@ -68,6 +141,7 @@ function showAuth() {
   closeViewer();
   closeUpload();
   closeAccount();
+  $('username').focus(); // otherwise focus just disappear into <body> when screen switch. Aiyo
 }
 
 function setSignup(on) {
@@ -112,11 +186,12 @@ function openAccount() {
   $('delete-password').value = '';
   $('account-error').textContent = '';
   $('account-modal').classList.remove('hidden');
-  $('delete-password').focus();
+  dialogOpened($('account-modal'), $('delete-password'));
 }
 // Aiyo, another modal to open and close. Why everything so troublesome one? I only want to sit diam diam leh.
 function closeAccount() {
   $('account-modal').classList.add('hidden');
+  dialogClosed($('account-modal'));
   $('delete-password').value = ''; // don't leave the typed password sitting in the page
   $('account-error').textContent = '';
 }
@@ -154,6 +229,7 @@ async function enterApp() {
   state.filterUser = null;
   syncTabs();
   await loadPhotos();
+  $('title').focus(); // tabindex=-1 heading: screen reader hear "Snaps", Tab then continue from there
 }
 
 // ---------- Feed ----------
@@ -161,23 +237,82 @@ function visiblePhotos() {
   return state.filterUser ? state.photos.filter((p) => p.username === state.filterUser) : state.photos;
 }
 
+// Wah lan, previous tab photos stay there under new title, confirm confuse people one.
+// So I clear the feed and show loading first. Why must I do this kind of thing, I only know how to eat kopi only.
+function showFeedStatus(msg, retry) {
+  $('feed').replaceChildren();
+  $('stories').replaceChildren();
+  const empty = $('empty');
+  empty.classList.remove('hidden');
+  empty.textContent = msg;
+  if (retry) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.id = 'retry-btn';
+    btn.className = 'btn btn-blue retry-btn';
+    btn.textContent = 'Retry';
+    btn.onclick = () => loadPhotos();
+    empty.append(btn);
+  }
+}
+
 let loadSeq = 0;
-async function loadPhotos() {
+// clear = true when switching tab: drop the old photos so nothing stale is shown
+async function loadPhotos({ clear = true } = {}) {
   const seq = ++loadSeq; // ignore responses that arrive after a newer request was sent
+  if (clear) {
+    state.photos = [];
+    closeViewer();
+    showFeedStatus('Loading snaps...');
+  }
+  $('feed').classList.add('loading');
   let photos;
   try {
     photos = await api(state.tab === 'mine' ? '/api/photos?mine=1' : '/api/photos');
   } catch (err) {
-    if (state.me && seq === loadSeq) toast(err.message);
+    // Fail already, can only show error + Retry button lor. Cannot blame me hor.
+    if (state.me && seq === loadSeq) {
+      $('feed').classList.remove('loading');
+      if (clear) {
+        state.photos = [];
+        showFeedStatus(`Couldn't load snaps: ${err.message}`, true);
+      } else {
+        // Background refresh only, photos on screen still okay lah. Toast can already, don't wipe leh.
+        toast(err.message);
+      }
+    }
     return;
   }
   if (seq !== loadSeq) return;
+  $('feed').classList.remove('loading');
+  // Aiyo, list shift when new photo come in, then viewer index point to wrong photo, Delete hit wrong one. Dangerous sia.
+  // So remember which photo viewer is showing, then find it again after swap. Why I must think so much, I just a simple boy.
+  const viewedId = state.viewing >= 0 ? visiblePhotos()[state.viewing]?.id : undefined;
   state.photos = photos;
   render();
+  if (viewedId !== undefined) {
+    state.viewing = visiblePhotos().findIndex((x) => x.id === viewedId);
+    paintViewer(); // index -1 = photo gone, paintViewer will close the viewer
+  }
+}
+
+// Photo kena delete somewhere else already (404), so remove ghost card from the list.
+// Honestly I blur like sotong, but at least reload the list from server to be safe.
+function dropMissingPhoto(id) {
+  state.photos = state.photos.filter((x) => x.id !== id);
+  if (state.filterUser && !visiblePhotos().length) state.filterUser = null;
+  render();
+  if (!visiblePhotos().length) closeViewer();
+  else { state.viewing = Math.min(state.viewing, visiblePhotos().length - 1); paintViewer(); }
+  loadPhotos({ clear: false });
 }
 
 function syncTabs() {
-  document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === state.tab));
+  document.querySelectorAll('.tab').forEach((b) => {
+    const on = b.dataset.tab === state.tab;
+    b.classList.toggle('active', on);
+    if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+  });
   $('title').textContent = state.tab === 'mine' ? 'My Snaps' : 'Snaps';
 }
 
@@ -197,14 +332,18 @@ function render() {
   feed.replaceChildren();
 
   list.forEach((p, i) => {
-    const card = document.createElement('div');
+    const card = document.createElement('button');
+    card.type = 'button';
     card.className = 'card';
+    card.dataset.id = p.id;
+    card.setAttribute('aria-label', `Snap by ${p.mine ? 'you' : p.username}${p.caption ? `: ${p.caption}` : ''}, ${timeAgo(p.createdAt)}`);
     card.style.animationDelay = `${Math.min(i, 12) * 25}ms`;
 
     const img = document.createElement('img');
     img.src = p.url; img.loading = 'lazy'; img.alt = p.caption || `Snap by ${p.username}`;
 
-    const meta = document.createElement('div');
+    // spans not divs: a button may only hold phrasing content
+    const meta = document.createElement('span');
     meta.className = 'meta';
     const who = document.createElement('b'); who.textContent = p.mine ? 'You' : p.username;
     const sub = document.createElement('span'); sub.textContent = p.caption || timeAgo(p.createdAt);
@@ -212,7 +351,7 @@ function render() {
 
     card.append(img);
     if (p.mine && state.tab === 'all') {
-      const badge = document.createElement('div'); badge.className = 'badge'; badge.textContent = 'YOURS';
+      const badge = document.createElement('span'); badge.className = 'badge'; badge.textContent = 'YOURS';
       card.append(badge);
     }
     card.append(meta);
@@ -239,6 +378,10 @@ function renderStories() {
   const make = (label, name) => {
     const s = document.createElement('button');
     s.className = 'story';
+    s.type = 'button';
+    s.dataset.name = name || '';
+    s.setAttribute('aria-label', label); // star glyph / initial letter should not be read out
+    s.setAttribute('aria-pressed', String(state.filterUser === name));
     const ring = document.createElement('div');
     ring.className = 'ring' + (state.filterUser === name ? ' active' : '');
     const av = document.createElement('div'); av.className = 'avatar';
@@ -246,7 +389,12 @@ function renderStories() {
     ring.append(av);
     const sm = document.createElement('small'); sm.textContent = label;
     s.append(ring, sm);
-    s.onclick = () => { state.filterUser = state.filterUser === name ? null : name; render(); };
+    s.onclick = () => {
+      state.filterUser = state.filterUser === name ? null : name;
+      render();
+      // render() destroy the button we just clicked, so find the new one and give focus back. Why like that one...
+      [...$('stories').children].find((b) => b.dataset.name === (name || ''))?.focus();
+    };
     return s;
   };
   box.append(make('Everyone', null));
@@ -265,15 +413,7 @@ function resetUpload() {
   $('upload-error').textContent = '';
 }
 
-$('open-upload').onclick = () => { resetUpload(); $('upload-modal').classList.remove('hidden'); };
-
-// Aiyo, closing the sheet also must kill the upload in flight, if not the snap
-// still get posted after user thought already cancel. Why I always must think of this one... sian.
-let uploadXhr = null;
-function closeUpload() {
-  if (uploadXhr) uploadXhr.abort(); // onabort handler resets the Send button
-  $('upload-modal').classList.add('hidden');
-}
+$('open-upload').onclick = openUpload;
 // Only the Cancel button aborts. Backdrop tap and Esc cannot abort one by accident leh,
 // they just do nothing while sending. (Cancel is disabled once server is processing.)
 $('upload-cancel').onclick = closeUpload;
@@ -346,10 +486,15 @@ $('upload-form').onsubmit = async (e) => {
       $('upload-send').textContent = 'Processing…';
       $('upload-cancel').disabled = true;
     });
-    uploadXhr = null;
-    $('upload-modal').classList.add('hidden');
+    closeUpload();
     toast('Snap sent! ✨');
-    await loadPhotos();
+    // Aiyo, why must I do this one... story filter still on, new snap got filtered out, user think upload failed lah.
+    // Walao, clear the filter first can or not? Cannot tahan this kind of bug sia.
+    state.filterUser = null;
+    render(); // Aiyo, loadPhotos can fail one leh, so repaint now lah, don't let state and DOM kena out of sync sia.
+    await loadPhotos({ clear: false }); // refresh only, don't blank feed lah
+    // Aduh, new snap on top but feed scrolled down, user cannot see leh. Scroll up la, how many times must I say...
+    $('feed').scrollTop = 0;
   } catch (err) {
     uploadXhr = null;
     // Cancelled on purpose: modal already closed, don't write errors into it
@@ -367,19 +512,29 @@ function openViewer(i) {
   state.viewing = i;
   paintViewer();
   $('viewer').classList.remove('hidden');
+  dialogOpened($('viewer'), $('viewer-close'));
 }
 
 function closeViewer() {
+  // render() after edit/delete rebuild every card, so the old opener is dead already.
+  // Remember which photo we were on, then focus the matching new card (or nearest one). Walao, so much work for one focus.
+  const idx = state.viewing;
+  const id = visiblePhotos()[idx]?.id;
   $('viewer').classList.add('hidden');
   $('edit-form').classList.add('hidden');
   state.viewing = -1;
+  const cards = [...$('feed').querySelectorAll('.card')];
+  const card = cards.find((c) => c.dataset.id === String(id)) || cards[Math.min(Math.max(idx, 0), cards.length - 1)];
+  dialogClosed($('viewer'), card);
 }
 
 function paintViewer() {
   const list = visiblePhotos();
   const p = list[state.viewing];
   if (!p) return closeViewer();
+  const had = document.activeElement;
   $('viewer-img').src = p.url;
+  $('viewer-img').alt = p.caption || `Snap by ${p.username}`;
   $('viewer-user').textContent = p.mine ? 'You' : p.username;
   $('viewer-time').textContent = timeAgo(p.createdAt);
   paintAvatar($('viewer-avatar'), p.username);
@@ -388,6 +543,15 @@ function paintViewer() {
   $('edit-form').classList.add('hidden');
   $('prev').classList.toggle('hidden', state.viewing <= 0);
   $('next').classList.toggle('hidden', state.viewing >= list.length - 1);
+  // a button we were focused on may have just been hidden (prev/next/edit form), so don't let focus fall to <body>
+  if (!had || had === document.body || !had.getClientRects().length) {
+    // prev/next hidden at the ends: go to the other arrow, not Edit (else next Enter open the editor by accident)
+    const other = had === $('prev') ? $('next') : had === $('next') ? $('prev') : null;
+    let to = $('viewer-close');
+    if (other) { if (other.getClientRects().length) to = other; }
+    else if (!$('owner-actions').classList.contains('hidden')) to = $('edit-btn');
+    to.focus();
+  }
 }
 
 const step = (d) => {
@@ -427,6 +591,16 @@ $('edit-btn').onclick = () => {
   $('edit-input').focus();
 };
 
+// Esc in the caption box: cancel the edit only, don't close the whole viewer. Siao, one key two meanings.
+$('edit-input').onkeydown = (e) => {
+  if (e.key !== 'Escape') return;
+  e.preventDefault();
+  e.stopPropagation();
+  $('edit-form').classList.add('hidden');
+  $('owner-actions').classList.remove('hidden');
+  $('edit-btn').focus();
+};
+
 $('edit-form').onsubmit = async (e) => {
   e.preventDefault();
   const p = visiblePhotos()[state.viewing];
@@ -436,7 +610,10 @@ $('edit-form').onsubmit = async (e) => {
     paintViewer();
     render();
     toast('Caption updated');
-  } catch (err) { toast(err.message); }
+  } catch (err) {
+    if (err.status === 404) { dropMissingPhoto(p.id); toast('This snap was already deleted'); }
+    else toast(err.message);
+  }
 };
 
 $('delete-btn').onclick = async () => {
@@ -451,7 +628,11 @@ $('delete-btn').onclick = async () => {
     if (!visiblePhotos().length) closeViewer();
     else { state.viewing = Math.min(state.viewing, visiblePhotos().length - 1); paintViewer(); }
     toast('Snap deleted');
-  } catch (err) { toast(err.message); }
+  } catch (err) {
+    // Already deleted elsewhere = same result what, just clean up the UI lah
+    if (err.status === 404) { dropMissingPhoto(p.id); toast('This snap was already deleted'); }
+    else toast(err.message);
+  }
 };
 
 // ---------- Boot ----------
