@@ -23,11 +23,17 @@ async function api(url, opts = {}) {
     body: opts.body && !(opts.body instanceof FormData) ? JSON.stringify(opts.body) : opts.body,
   });
   const data = await res.json().catch(() => ({}));
-  if (res.status === 401 && state.me) { state.me = null; showAuth(); }
-  if (!res.ok) {
+  return checkApi(res.status, data);
+}
+
+// One place for the 401 + error handling, shared by api() and the XHR upload.
+// Aiyo, copy-paste twice then later fix one forget the other... must share lah, sian.
+function checkApi(status, data) {
+  if (status === 401 && state.me) { state.me = null; showAuth(); }
+  if (status < 200 || status >= 300) {
     // Aiyo, need attach status leh, otherwise how to know is 404 or not. Siao liao.
     const err = new Error(data.error || 'Something went wrong.');
-    err.status = res.status;
+    err.status = status;
     throw err;
   }
   return data;
@@ -108,8 +114,25 @@ document.addEventListener('keydown', (e) => {
   else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
 });
 
-function openUpload() { resetUpload(); $('upload-modal').classList.remove('hidden'); dialogOpened($('upload-modal'), $('file')); }
-function closeUpload() { $('upload-modal').classList.add('hidden'); dialogClosed($('upload-modal')); }
+function openUpload() {
+  // Reset sending state too, in case previous try left button/bar half-way. Sian, so many things to reset.
+  $('upload-send').textContent = 'Send ➤';
+  $('upload-send').disabled = false;
+  $('upload-cancel').disabled = false;
+  $('upload-progress').classList.add('hidden');
+  resetUpload();
+  $('upload-modal').classList.remove('hidden');
+  dialogOpened($('upload-modal'), $('file'));
+}
+
+// Aiyo, closing the sheet also must kill the upload in flight, if not the snap
+// still get posted after user thought already cancel. Why I always must think of this one... sian.
+let uploadXhr = null;
+function closeUpload() {
+  if (uploadXhr) uploadXhr.abort(); // onabort handler resets the Send button
+  $('upload-modal').classList.add('hidden');
+  dialogClosed($('upload-modal'));
+}
 
 // ---------- Auth ----------
 function showAuth() {
@@ -391,8 +414,32 @@ function resetUpload() {
 }
 
 $('open-upload').onclick = openUpload;
+// Only the Cancel button aborts. Backdrop tap and Esc cannot abort one by accident leh,
+// they just do nothing while sending. (Cancel is disabled once server is processing.)
 $('upload-cancel').onclick = closeUpload;
-$('upload-modal').onclick = (e) => { if (e.target === $('upload-modal')) closeUpload(); };
+$('upload-modal').onclick = (e) => { if (e.target === $('upload-modal') && !uploadXhr) closeUpload(); };
+
+// fetch cannot report upload progress, so XHR lah. Walao, so old school, but cannot help it.
+function sendPhoto(fd, onProgress, onSent) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    uploadXhr = xhr;
+    xhr.open('POST', '/api/photos');
+    xhr.responseType = 'json';
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
+    // All bytes reached the server, but it still must strip EXIF and save. Too late to cancel already.
+    xhr.upload.onload = onSent;
+    xhr.onload = () => {
+      const status = xhr.status; // read first, abort() below (via showAuth) would reset it to 0
+      const data = xhr.response || {};
+      uploadXhr = null; // so showAuth -> closeUpload does not abort a finished request
+      try { resolve(checkApi(status, data)); } catch (err) { reject(err); }
+    };
+    xhr.onerror = () => reject(new Error('Network problem, please try again.'));
+    xhr.onabort = () => reject(Object.assign(new Error('Cancelled'), { aborted: true }));
+    xhr.send(fd);
+  });
+}
 
 function clearPreview() {
   $('preview').classList.add('hidden');
@@ -425,8 +472,20 @@ $('upload-form').onsubmit = async (e) => {
   fd.append('caption', $('caption').value);
   fd.append('photo', fileInput.files[0]); // file last so multer sees caption already
   $('upload-send').disabled = true;
+  $('upload-send').textContent = 'Sending… 0%';
+  const bar = $('upload-progress');
+  bar.value = 0;
+  bar.classList.remove('hidden');
   try {
-    await api('/api/photos', { method: 'POST', body: fd });
+    await sendPhoto(fd, (f) => {
+      const pct = Math.round(f * 100);
+      bar.value = pct; // <progress> already is a progressbar for screen readers, no extra aria needed
+      $('upload-send').textContent = `Sending… ${pct}%`;
+    }, () => {
+      bar.removeAttribute('value'); // indeterminate: server busy, nothing to measure
+      $('upload-send').textContent = 'Processing…';
+      $('upload-cancel').disabled = true;
+    });
     closeUpload();
     toast('Snap sent! ✨');
     // Aiyo, why must I do this one... story filter still on, new snap got filtered out, user think upload failed lah.
@@ -437,9 +496,14 @@ $('upload-form').onsubmit = async (e) => {
     // Aduh, new snap on top but feed scrolled down, user cannot see leh. Scroll up la, how many times must I say...
     $('feed').scrollTop = 0;
   } catch (err) {
-    $('upload-error').textContent = err.message;
+    uploadXhr = null;
+    // Cancelled on purpose: modal already closed, don't write errors into it
+    if (!err.aborted) $('upload-error').textContent = err.message;
   } finally {
     $('upload-send').disabled = false;
+    $('upload-send').textContent = 'Send ➤';
+    $('upload-cancel').disabled = false;
+    $('upload-progress').classList.add('hidden');
   }
 };
 
@@ -502,7 +566,7 @@ $('viewer-close').onclick = closeViewer;
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (!$('account-modal').classList.contains('hidden')) closeAccount();
-  if (!$('upload-modal').classList.contains('hidden')) closeUpload();
+  if (!$('upload-modal').classList.contains('hidden') && !uploadXhr) closeUpload();
 });
 
 document.addEventListener('keydown', (e) => {
