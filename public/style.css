@@ -108,6 +108,9 @@ input { font: inherit; }
   background: #e9e9ec; cursor: pointer; transition: transform .12s ease;
   animation: pop .25s ease both;
 }
+/* card is a real <button> now, so strip the default button look */
+button.card { display: block; width: 100%; padding: 0; border: 0; font: inherit; text-align: left; color: inherit; }
+.card:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 .card:active { transform: scale(.97); }
 .card img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .card::after {
@@ -155,6 +158,13 @@ input { font: inherit; }
   display: grid; place-items: center; aspect-ratio: 4 / 3; border-radius: 20px;
   border: 3px dashed #d6d6da; background: #f6f6f7; cursor: pointer; overflow: hidden; color: var(--muted); font-weight: 700;
 }
+/* visually hidden but still focusable (the "hidden" attribute made the file input unreachable by keyboard) */
+.vh { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.drop { position: relative; }
+.drop:has(input:focus-visible) { outline: 3px solid var(--accent); outline-offset: 2px; } /* keyboard only, not mouse click */
+/* old browser no :has() support, ah okay fallback lor, ring on mouse click also never mind */
+@supports not selector(:has(*)) { .drop:focus-within { outline: 3px solid var(--accent); outline-offset: 2px; } }
+#title:focus { outline: none; }
 .drop.has { border-style: solid; border-color: transparent; background: #000; }
 .drop svg { width: 44px; height: 44px; display: block; margin: 0 auto 6px; }
 .drop #drop-hint { text-align: center; }

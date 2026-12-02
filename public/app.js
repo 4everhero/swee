@@ -51,22 +51,74 @@ function timeAgo(sqlDate) {
   return `${Math.floor(s / 86400)}d ago`;
 }
 
-let toastTimer;
+let toastTimer, toastTextTimer;
 function toast(msg) {
   const t = $('toast');
-  t.textContent = msg;
-  t.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+  clearTimeout(toastTextTimer);
+  // Wah, screen reader only announce when text CHANGE leh. So clear first, then set the text a bit later,
+  // otherwise same message twice got no announcement. Then clear again after fade so no stale text stay. Troublesome sia.
+  t.textContent = '';
+  t.classList.add('show');
+  toastTextTimer = setTimeout(() => { t.textContent = msg; }, 60);
+  toastTimer = setTimeout(() => {
+    t.classList.remove('show');
+    toastTextTimer = setTimeout(() => { t.textContent = ''; }, 300);
+  }, 2200);
 }
+
+// ---------- Dialog focus management ----------
+// Aiyo, focus trap and focus return... this one really not my thing leh, cannot one. But okay lor, I try, don't scold.
+// Stack of open dialogs so each remembers who opened it and gives focus back on close.
+const dialogs = [];
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), textarea, select, [tabindex]:not([tabindex="-1"])';
+
+function focusables(root) {
+  return [...root.querySelectorAll(FOCUSABLE)].filter((el) => el.getClientRects().length);
+}
+
+function dialogOpened(root, initialFocus) {
+  if (!dialogs.some((d) => d.root === root)) dialogs.push({ root, opener: document.activeElement });
+  $('app').inert = true; // background not reachable while a modal is open
+  $('auth').inert = true;
+  const dlg = root.matches('[role=dialog]') ? root : root.querySelector('[role=dialog]');
+  (initialFocus || focusables(dlg)[0] || dlg).focus();
+}
+
+// 'target' lets caller say where focus should go if the opener is not the right place anymore
+function dialogClosed(root, target) {
+  const i = dialogs.findIndex((d) => d.root === root);
+  if (i < 0) return;
+  const [{ opener }] = dialogs.splice(i, 1);
+  if (!dialogs.length) { $('app').inert = false; $('auth').inert = false; }
+  if (target && target.isConnected && target.getClientRects().length) target.focus();
+  else if (opener && opener.isConnected && opener.getClientRects().length) opener.focus();
+  else if (dialogs.length === 0 && $('open-upload').getClientRects().length) $('open-upload').focus();
+}
+
+// Keep Tab / Shift+Tab inside the top-most open dialog
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Tab' || !dialogs.length) return;
+  const root = dialogs[dialogs.length - 1].root;
+  const items = focusables(root);
+  if (!items.length) { e.preventDefault(); return; }
+  const first = items[0], last = items[items.length - 1];
+  if (!root.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+  else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+});
+
+function openUpload() { resetUpload(); $('upload-modal').classList.remove('hidden'); dialogOpened($('upload-modal'), $('file')); }
+function closeUpload() { $('upload-modal').classList.add('hidden'); dialogClosed($('upload-modal')); }
 
 // ---------- Auth ----------
 function showAuth() {
   $('app').classList.add('hidden');
   $('auth').classList.remove('hidden');
   closeViewer();
-  $('upload-modal').classList.add('hidden');
+  closeUpload();
   closeAccount();
+  $('username').focus(); // otherwise focus just disappear into <body> when screen switch. Aiyo
 }
 
 function setSignup(on) {
@@ -111,11 +163,12 @@ function openAccount() {
   $('delete-password').value = '';
   $('account-error').textContent = '';
   $('account-modal').classList.remove('hidden');
-  $('delete-password').focus();
+  dialogOpened($('account-modal'), $('delete-password'));
 }
 // Aiyo, another modal to open and close. Why everything so troublesome one? I only want to sit diam diam leh.
 function closeAccount() {
   $('account-modal').classList.add('hidden');
+  dialogClosed($('account-modal'));
   $('delete-password').value = ''; // don't leave the typed password sitting in the page
   $('account-error').textContent = '';
 }
@@ -153,6 +206,7 @@ async function enterApp() {
   state.filterUser = null;
   syncTabs();
   await loadPhotos();
+  $('title').focus(); // tabindex=-1 heading: screen reader hear "Snaps", Tab then continue from there
 }
 
 // ---------- Feed ----------
@@ -231,7 +285,11 @@ function dropMissingPhoto(id) {
 }
 
 function syncTabs() {
-  document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === state.tab));
+  document.querySelectorAll('.tab').forEach((b) => {
+    const on = b.dataset.tab === state.tab;
+    b.classList.toggle('active', on);
+    if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+  });
   $('title').textContent = state.tab === 'mine' ? 'My Snaps' : 'Snaps';
 }
 
@@ -251,14 +309,18 @@ function render() {
   feed.replaceChildren();
 
   list.forEach((p, i) => {
-    const card = document.createElement('div');
+    const card = document.createElement('button');
+    card.type = 'button';
     card.className = 'card';
+    card.dataset.id = p.id;
+    card.setAttribute('aria-label', `Snap by ${p.mine ? 'you' : p.username}${p.caption ? `: ${p.caption}` : ''}, ${timeAgo(p.createdAt)}`);
     card.style.animationDelay = `${Math.min(i, 12) * 25}ms`;
 
     const img = document.createElement('img');
     img.src = p.url; img.loading = 'lazy'; img.alt = p.caption || `Snap by ${p.username}`;
 
-    const meta = document.createElement('div');
+    // spans not divs: a button may only hold phrasing content
+    const meta = document.createElement('span');
     meta.className = 'meta';
     const who = document.createElement('b'); who.textContent = p.mine ? 'You' : p.username;
     const sub = document.createElement('span'); sub.textContent = p.caption || timeAgo(p.createdAt);
@@ -266,7 +328,7 @@ function render() {
 
     card.append(img);
     if (p.mine && state.tab === 'all') {
-      const badge = document.createElement('div'); badge.className = 'badge'; badge.textContent = 'YOURS';
+      const badge = document.createElement('span'); badge.className = 'badge'; badge.textContent = 'YOURS';
       card.append(badge);
     }
     card.append(meta);
@@ -293,6 +355,10 @@ function renderStories() {
   const make = (label, name) => {
     const s = document.createElement('button');
     s.className = 'story';
+    s.type = 'button';
+    s.dataset.name = name || '';
+    s.setAttribute('aria-label', label); // star glyph / initial letter should not be read out
+    s.setAttribute('aria-pressed', String(state.filterUser === name));
     const ring = document.createElement('div');
     ring.className = 'ring' + (state.filterUser === name ? ' active' : '');
     const av = document.createElement('div'); av.className = 'avatar';
@@ -300,7 +366,12 @@ function renderStories() {
     ring.append(av);
     const sm = document.createElement('small'); sm.textContent = label;
     s.append(ring, sm);
-    s.onclick = () => { state.filterUser = state.filterUser === name ? null : name; render(); };
+    s.onclick = () => {
+      state.filterUser = state.filterUser === name ? null : name;
+      render();
+      // render() destroy the button we just clicked, so find the new one and give focus back. Why like that one...
+      [...$('stories').children].find((b) => b.dataset.name === (name || ''))?.focus();
+    };
     return s;
   };
   box.append(make('Everyone', null));
@@ -319,9 +390,9 @@ function resetUpload() {
   $('upload-error').textContent = '';
 }
 
-$('open-upload').onclick = () => { resetUpload(); $('upload-modal').classList.remove('hidden'); };
-$('upload-cancel').onclick = () => $('upload-modal').classList.add('hidden');
-$('upload-modal').onclick = (e) => { if (e.target === $('upload-modal')) $('upload-modal').classList.add('hidden'); };
+$('open-upload').onclick = openUpload;
+$('upload-cancel').onclick = closeUpload;
+$('upload-modal').onclick = (e) => { if (e.target === $('upload-modal')) closeUpload(); };
 
 function clearPreview() {
   $('preview').classList.add('hidden');
@@ -356,7 +427,7 @@ $('upload-form').onsubmit = async (e) => {
   $('upload-send').disabled = true;
   try {
     await api('/api/photos', { method: 'POST', body: fd });
-    $('upload-modal').classList.add('hidden');
+    closeUpload();
     toast('Snap sent! ✨');
     // Aiyo, why must I do this one... story filter still on, new snap got filtered out, user think upload failed lah.
     // Walao, clear the filter first can or not? Cannot tahan this kind of bug sia.
@@ -377,19 +448,29 @@ function openViewer(i) {
   state.viewing = i;
   paintViewer();
   $('viewer').classList.remove('hidden');
+  dialogOpened($('viewer'), $('viewer-close'));
 }
 
 function closeViewer() {
+  // render() after edit/delete rebuild every card, so the old opener is dead already.
+  // Remember which photo we were on, then focus the matching new card (or nearest one). Walao, so much work for one focus.
+  const idx = state.viewing;
+  const id = visiblePhotos()[idx]?.id;
   $('viewer').classList.add('hidden');
   $('edit-form').classList.add('hidden');
   state.viewing = -1;
+  const cards = [...$('feed').querySelectorAll('.card')];
+  const card = cards.find((c) => c.dataset.id === String(id)) || cards[Math.min(Math.max(idx, 0), cards.length - 1)];
+  dialogClosed($('viewer'), card);
 }
 
 function paintViewer() {
   const list = visiblePhotos();
   const p = list[state.viewing];
   if (!p) return closeViewer();
+  const had = document.activeElement;
   $('viewer-img').src = p.url;
+  $('viewer-img').alt = p.caption || `Snap by ${p.username}`;
   $('viewer-user').textContent = p.mine ? 'You' : p.username;
   $('viewer-time').textContent = timeAgo(p.createdAt);
   paintAvatar($('viewer-avatar'), p.username);
@@ -398,6 +479,15 @@ function paintViewer() {
   $('edit-form').classList.add('hidden');
   $('prev').classList.toggle('hidden', state.viewing <= 0);
   $('next').classList.toggle('hidden', state.viewing >= list.length - 1);
+  // a button we were focused on may have just been hidden (prev/next/edit form), so don't let focus fall to <body>
+  if (!had || had === document.body || !had.getClientRects().length) {
+    // prev/next hidden at the ends: go to the other arrow, not Edit (else next Enter open the editor by accident)
+    const other = had === $('prev') ? $('next') : had === $('next') ? $('prev') : null;
+    let to = $('viewer-close');
+    if (other) { if (other.getClientRects().length) to = other; }
+    else if (!$('owner-actions').classList.contains('hidden')) to = $('edit-btn');
+    to.focus();
+  }
 }
 
 const step = (d) => {
@@ -412,7 +502,7 @@ $('viewer-close').onclick = closeViewer;
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (!$('account-modal').classList.contains('hidden')) closeAccount();
-  if (!$('upload-modal').classList.contains('hidden')) $('upload-modal').classList.add('hidden');
+  if (!$('upload-modal').classList.contains('hidden')) closeUpload();
 });
 
 document.addEventListener('keydown', (e) => {
@@ -435,6 +525,16 @@ $('edit-btn').onclick = () => {
   $('edit-form').classList.remove('hidden');
   $('owner-actions').classList.add('hidden');
   $('edit-input').focus();
+};
+
+// Esc in the caption box: cancel the edit only, don't close the whole viewer. Siao, one key two meanings.
+$('edit-input').onkeydown = (e) => {
+  if (e.key !== 'Escape') return;
+  e.preventDefault();
+  e.stopPropagation();
+  $('edit-form').classList.add('hidden');
+  $('owner-actions').classList.remove('hidden');
+  $('edit-btn').focus();
 };
 
 $('edit-form').onsubmit = async (e) => {
